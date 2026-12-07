@@ -37,11 +37,12 @@ export function buildHall(scene) {
     map: marbleTex.map,
     normalMap: marbleTex.normal,
     roughnessMap: marbleTex.rough,
-    roughness: 0.12,
+    color: 0xcfc8ba,
+    roughness: 0.3,
     metalness: 0.05,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.2,
-    envMapIntensity: 1.15,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.3,
+    envMapIntensity: 0.5,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex.map,
@@ -121,6 +122,7 @@ export function buildHall(scene) {
   // Unterteilt, damit die Höhenkarte den Flor als echte Wölbung zeigt.
   const floorMat = new THREE.MeshStandardMaterial({
     map: carpetTex.map,
+    color: 0x8b7a68,
     normalMap: carpetTex.normal,
     normalScale: new THREE.Vector2(1.35, 1.35),
     roughnessMap: carpetTex.rough,
@@ -473,7 +475,7 @@ export function buildHall(scene) {
 
   // Dunkle Rückwand hinter der Bar: die Tapete der Saalwand würde aus der Nähe blitzen.
   const backPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(10.8, 3.5, 0.14),
+    new THREE.BoxGeometry(10.8, 2.4, 0.14),
     new THREE.MeshStandardMaterial({
       color: 0x0f1815,
       roughness: 0.92,
@@ -481,7 +483,7 @@ export function buildHall(scene) {
       envMapIntensity: 0.18,
     })
   );
-  backPanel.position.set(0, 2.3, -1.3);
+  backPanel.position.set(0, 1.95, -1.3);
   backPanel.receiveShadow = true;
   bar.add(backPanel);
 
