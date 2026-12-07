@@ -29,6 +29,10 @@
           <i></i><span id="debt-t">Kreditrahmen</span>
         </div>
       </div>
+      <button class="icon-btn" id="btn-walk" type="button">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="13" cy="4.5" r="2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M12 8l-2 5 3 2 1 5M10 13l-3 3M14 15l3 3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Laufen</span>
+      </button>
       <button class="icon-btn" id="btn-menu" type="button">
         <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
         <span>Tische</span>
@@ -42,6 +46,15 @@
     </div>
     <div id="hint" class="hint"></div>
     <div id="toast" class="toast"></div>
+  </div>
+
+  <!-- ============ WALK HUD ============ -->
+  <div id="walk-hud" class="hidden">
+    <div id="bubble" class="bubble"></div>
+    <button id="prompt" class="prompt hidden" type="button">
+      <b>E</b><span id="prompt-label"></span>
+    </button>
+    <div class="walk-help" id="walk-help">WASD laufen · Maus umsehen · E benutzen</div>
   </div>
 
   <!-- ============ CUTSCENE ============ -->
@@ -60,6 +73,7 @@
       <p class="sheet-sub">Fünf Spiele, eine Nacht. Ihr Kreditrahmen entscheidet, wie lange Sie bleiben.</p>
       <div class="table-grid" id="table-grid"></div>
       <div class="sheet-foot">
+        <button class="btn primary" id="menu-walk" type="button">Im Saal umsehen</button>
         <button class="btn ghost" id="menu-shop" type="button">Kredit-Shop</button>
         <button class="btn ghost" id="menu-replay" type="button">Intro erneut ansehen</button>
         <button class="btn ghost" id="menu-reset" type="button">Spiel zurücksetzen</button>
@@ -76,6 +90,19 @@
       <div class="credit-list" id="credit-list"></div>
       <div class="sheet-foot">
         <button class="btn ghost" id="shop-close" type="button">Zurück</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ BAR ============ -->
+  <div id="drinks" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Bar">
+    <div class="sheet-inner narrow">
+      <p class="sheet-kicker">Bar · Luca</p>
+      <h1 class="sheet-title">Was darf es sein?</h1>
+      <p class="sheet-sub">Die Karte ist kurz. Die Rechnung ist es nicht. Jedes Getränk geht vom Guthaben ab.</p>
+      <div class="drink-list" id="drink-list"></div>
+      <div class="sheet-foot">
+        <button class="btn ghost" id="drinks-close" type="button">Zurück in den Saal</button>
       </div>
     </div>
   </div>

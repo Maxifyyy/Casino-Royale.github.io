@@ -98,9 +98,11 @@ function marqueeTexture() {
   return tex(cv, { aniso: 16 });
 }
 
-export function createSlots(ctx) {
+export function createSlots(ctx, opts = {}) {
+  const SX = opts.x ?? 11.6;
+  const SZ = opts.z ?? -9.6;
   const station = new THREE.Group();
-  station.position.set(11.6, 0, -9.6);
+  station.position.set(SX, 0, SZ);
   ctx.scene.add(station);
 
   const anim = createAnimator();
@@ -579,13 +581,14 @@ export function createSlots(ctx) {
   }
 
   return {
-    id: 'slots',
-    name: 'Spielautomat',
+    id: opts.id ?? 'slots',
+    name: opts.name ?? 'Spielautomat',
+    hidden: opts.hidden ?? false,
     blurb: 'Drei Walzen, fünf Gewinnlinien und ein Hebel, der nie lange stillsteht.',
     tagline: 'Der Automat — fünf Linien, drei Walzen, kein Erbarmen.',
     hint: 'Einsatz mit den Jetons aufbauen, dann den Hebel ziehen.',
     meta: ['ab 5 €', '500 : 1'],
-    camera: { pos: [11.6, 2.05, -6.25], look: [11.6, 1.3, -9.5], fov: 42 },
+    camera: { pos: [SX, 2.05, SZ + 3.35], look: [SX, 1.3, SZ + 0.1], fov: 42 },
     station,
     stake: () => bet,
     enter() {

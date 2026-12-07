@@ -1,0 +1,348 @@
+import * as THREE from 'three';
+
+/* ------------------------------------------------------------------
+   Die Spielfigur: ein Gast im Smoking, den man mit WASD durch den Saal
+   steuert. Die Kamera läuft in der dritten Person hinterher, die Figur
+   stößt nicht durch Wände oder Tische (Kreis gegen Rechtecke).
+------------------------------------------------------------------- */
+
+const R = 0.3; // Körperradius für die Kollision
+
+const MAT = {
+  suit: new THREE.MeshStandardMaterial({ color: 0x15171e, roughness: 0.62, metalness: 0.14 }),
+  lapel: new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.55, metalness: 0.2 }),
+  shirt: new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.82 }),
+  skin: new THREE.MeshStandardMaterial({ color: 0xd7a883, roughness: 0.74 }),
+  hair: new THREE.MeshStandardMaterial({ color: 0x241a15, roughness: 0.88 }),
+  shoe: new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.35, metalness: 0.25 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xc9a457, metalness: 1, roughness: 0.28 }),
+};
+
+function limb(len, r, mat) {
+  const g = new THREE.CapsuleGeometry(r, len, 4, 8);
+  const m = new THREE.Mesh(g, mat);
+  m.castShadow = true;
+  return m;
+}
+
+export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 } }) {
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+
+  const root = new THREE.Group();
+  group.add(root);
+
+  /* ------------------------------------------------------------- Körper */
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 6, 12), MAT.suit);
+  torso.position.y = 1.16;
+  torso.castShadow = true;
+  root.add(torso);
+
+  // Hemdbrust + Frackrevers
+  const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.03), MAT.shirt);
+  shirt.position.set(0, 1.21, 0.17);
+  root.add(shirt);
+  for (const s of [-1, 1]) {
+    const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.04), MAT.lapel);
+    lapel.position.set(s * 0.12, 1.22, 0.16);
+    lapel.rotation.z = s * 0.12;
+    root.add(lapel);
+  }
+  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.03), MAT.lapel);
+  bow.position.set(0, 1.42, 0.18);
+  root.add(bow);
+  const stud = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), MAT.gold);
+  stud.position.set(0, 1.42, 0.2);
+  root.add(stud);
+
+  /* --------------------------------------------------------------- Kopf */
+  const head = new THREE.Group();
+  head.position.y = 1.62;
+  root.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 16), MAT.skin);
+  skull.scale.set(0.94, 1.06, 0.96);
+  skull.castShadow = true;
+  head.add(skull);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), MAT.hair);
+  hair.position.y = 0.012;
+  head.add(hair);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.05, 8), MAT.skin);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, -0.005, 0.112);
+  head.add(nose);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), MAT.lapel);
+    eye.position.set(s * 0.038, 0.022, 0.1);
+    head.add(eye);
+  }
+
+  /* ------------------------------------------------------------ Arme */
+  const armL = new THREE.Group();
+  const armR = new THREE.Group();
+  armL.position.set(-0.235, 1.38, 0);
+  armR.position.set(0.235, 1.38, 0);
+  for (const [arm, side] of [[armL, -1], [armR, 1]]) {
+    const upper = limb(0.36, 0.062, MAT.suit);
+    upper.position.y = -0.2;
+    arm.add(upper);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), MAT.skin);
+    hand.position.y = -0.41;
+    arm.add(hand);
+    arm.rotation.z = side * 0.06;
+    root.add(arm);
+  }
+
+  /* ------------------------------------------------------------ Beine */
+  const legL = new THREE.Group();
+  const legR = new THREE.Group();
+  legL.position.set(-0.088, 0.92, 0);
+  legR.position.set(0.088, 0.92, 0);
+  for (const leg of [legL, legR]) {
+    const thigh = limb(0.7, 0.078, MAT.suit);
+    thigh.position.y = -0.38;
+    leg.add(thigh);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.24), MAT.shoe);
+    foot.position.set(0, -0.79, 0.05);
+    foot.castShadow = true;
+    leg.add(foot);
+    root.add(leg);
+  }
+
+  /* ------------------------------------------------- Getränk in der Hand */
+  const glassGroup = new THREE.Group();
+  glassGroup.position.set(0, -0.46, 0.06);
+  armR.add(glassGroup);
+  let glassMesh = null;
+  let hasGlass = false;
+
+  const GLASS_SHAPE = {
+    flute: () => new THREE.CylinderGeometry(0.032, 0.016, 0.17, 12, 1, true),
+    wine: () => new THREE.CylinderGeometry(0.045, 0.03, 0.12, 12, 1, true),
+    beer: () => new THREE.CylinderGeometry(0.043, 0.038, 0.16, 12),
+    tumbler: () => new THREE.CylinderGeometry(0.045, 0.04, 0.1, 12),
+    bottle: () => new THREE.CylinderGeometry(0.035, 0.05, 0.24, 12),
+  };
+
+  function giveGlass(kind, color) {
+    if (glassMesh) {
+      glassGroup.remove(glassMesh);
+      glassMesh.geometry.dispose();
+      glassMesh.material.dispose();
+    }
+    const shape = GLASS_SHAPE[kind] || GLASS_SHAPE.tumbler;
+    glassMesh = new THREE.Mesh(
+      shape(),
+      new THREE.MeshPhysicalMaterial({
+        color,
+        transparent: true,
+        opacity: 0.86,
+        roughness: 0.08,
+        metalness: 0.05,
+        clearcoat: 1,
+        clearcoatRoughness: 0.05,
+        envMapIntensity: 1.6,
+        side: THREE.DoubleSide,
+      })
+    );
+    glassMesh.position.y = 0.02;
+    glassGroup.add(glassMesh);
+    hasGlass = true;
+    // Arm leicht anwinkeln, damit das Glas nicht im Körper steckt
+    armR.rotation.x = -0.55;
+  }
+
+  function clearGlass() {
+    if (glassMesh) {
+      glassGroup.remove(glassMesh);
+      glassMesh.geometry.dispose();
+      glassMesh.material.dispose();
+      glassMesh = null;
+    }
+    hasGlass = false;
+    armR.rotation.x = 0;
+  }
+
+  /* ---------------------------------------------------------- Steuerung */
+  const keys = new Set();
+  const pos = new THREE.Vector3(0, 0, 11.2);
+  let yaw = Math.PI; // Blickrichtung in die Halle
+  let pitch = 0.14;
+  let speed = 0;
+  let phase = 0;
+  let enabled = false;
+  let colliders = [];
+  let touchMove = { x: 0, y: 0 };
+  const pointers = new Map();
+
+  function onKey(e, down) {
+    if (!enabled) return;
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+      e.preventDefault();
+      if (down) keys.add(k);
+      else keys.delete(k);
+    }
+  }
+  const kd = (e) => onKey(e, true);
+  const ku = (e) => onKey(e, false);
+  window.addEventListener('keydown', kd);
+  window.addEventListener('keyup', ku);
+
+  function lookBy(dx, dy) {
+    yaw -= dx * 0.0032;
+    pitch = Math.min(0.85, Math.max(-0.32, pitch + dy * 0.0026));
+  }
+
+  function onPointerDown(e) {
+    if (!enabled) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, role: e.clientX < innerWidth * 0.45 ? 'move' : 'look', ox: e.clientX, oy: e.clientY });
+  }
+  function onPointerMove(e) {
+    if (!enabled) return;
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    if (p.role === 'look') {
+      lookBy(e.clientX - p.x, e.clientY - p.y);
+      p.x = e.clientX;
+      p.y = e.clientY;
+    } else {
+      const dx = (e.clientX - p.ox) / 70;
+      const dy = (e.clientY - p.oy) / 70;
+      const len = Math.hypot(dx, dy);
+      const k = len > 1 ? 1 / len : 1;
+      touchMove.x = dx * k;
+      touchMove.y = dy * k;
+    }
+  }
+  function onPointerUp(e) {
+    const p = pointers.get(e.pointerId);
+    if (p && p.role === 'move') {
+      touchMove.x = 0;
+      touchMove.y = 0;
+    }
+    pointers.delete(e.pointerId);
+  }
+  host.addEventListener('pointerdown', onPointerDown);
+  host.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+
+  function blocked(x, z) {
+    for (const c of colliders) {
+      if (x > c.x0 - R && x < c.x1 + R && z > c.z0 - R && z < c.z1 + R) return true;
+    }
+    return false;
+  }
+
+  function update(dt, now) {
+    if (!enabled) return;
+
+    const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+    const s = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    let ix = s - touchMove.x;
+    let iz = f - touchMove.y;
+    const len = Math.hypot(ix, iz);
+    if (len > 1) {
+      ix /= len;
+      iz /= len;
+    }
+
+    const run = keys.has('shift') ? 1.75 : 1;
+    const target = Math.min(1, Math.hypot(ix, iz)) * 2.5 * run;
+    speed += (target - speed) * Math.min(1, dt * 9);
+
+    if (Math.abs(ix) > 0.02 || Math.abs(iz) > 0.02) {
+      // Bewegung relativ zur Blickrichtung der Kamera
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      const dx = (fx * iz + rx * ix) * speed * dt;
+      const dz = (fz * iz + rz * ix) * speed * dt;
+
+      let nx = pos.x + dx;
+      if (!blocked(nx, pos.z) && Math.abs(nx) < bounds.x) pos.x = nx;
+      let nz = pos.z + dz;
+      if (!blocked(pos.x, nz) && Math.abs(nz) < bounds.z) pos.z = nz;
+
+      // Figur dreht sich in Laufrichtung
+      const want = Math.atan2(fx * iz + rx * ix, fz * iz + rz * ix);
+      let d = ((want - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      yaw += d * Math.min(1, dt * 10);
+      phase += dt * (4 + speed * 2.4);
+    } else {
+      phase += dt * 1.2;
+    }
+
+    group.position.set(pos.x, 0, pos.z);
+    root.rotation.y = yaw;
+
+    // Lauf- und Atemanimation
+    const walk = Math.min(1, speed / 2.4);
+    const swing = Math.sin(phase) * 0.5 * walk;
+    legL.rotation.x = swing;
+    legR.rotation.x = -swing;
+    if (!hasGlass) armL.rotation.x = -swing * 0.8;
+    else armL.rotation.x = -0.15 + Math.sin(phase * 0.7) * 0.05;
+    armR.rotation.x = hasGlass ? -0.55 : swing * 0.8;
+    root.position.y = Math.abs(Math.sin(phase)) * 0.028 * walk;
+    head.rotation.y = Math.sin(phase * 0.31) * 0.16 * (1 - walk);
+    torso.scale.y = 1 + Math.sin(now * 1.7) * 0.008;
+
+    // Kamera
+    const dist = 3.5;
+    const horiz = Math.cos(pitch) * dist;
+    const cx = pos.x - Math.sin(yaw) * horiz;
+    const cz = pos.z - Math.cos(yaw) * horiz;
+    const cy = 1.52 + Math.sin(pitch) * dist;
+    camera.position.set(
+      Math.max(-bounds.x + 0.2, Math.min(bounds.x - 0.2, cx)),
+      Math.max(0.5, cy),
+      Math.max(-bounds.z + 0.2, Math.min(bounds.z - 0.2, cz))
+    );
+    camera.lookAt(pos.x + Math.sin(yaw) * 1.8, 1.32, pos.z + Math.cos(yaw) * 1.8);
+    if (Math.abs(camera.fov - 52) > 0.01) {
+      camera.fov = 52;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  return {
+    group,
+    get pos() {
+      return pos;
+    },
+    get yaw() {
+      return yaw;
+    },
+    get enabled() {
+      return enabled;
+    },
+    setColliders(list) {
+      colliders = list;
+    },
+    enable(at) {
+      if (at) pos.set(at[0], 0, at[1]);
+      enabled = true;
+      group.visible = true;
+      keys.clear();
+      touchMove = { x: 0, y: 0 };
+      // Blick zur Saalmitte
+      yaw = Math.atan2(-pos.x, -pos.z + 0.001);
+      pitch = 0.14;
+      speed = 0;
+    },
+    disable() {
+      enabled = false;
+      group.visible = false;
+      keys.clear();
+      pointers.clear();
+      touchMove = { x: 0, y: 0 };
+    },
+    lookBy,
+    giveGlass,
+    clearGlass,
+    update,
+  };
+}

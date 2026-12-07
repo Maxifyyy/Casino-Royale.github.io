@@ -436,7 +436,11 @@ export function buildHall(scene) {
   rope.castShadow = true;
   scene.add(rope);
 
-  scene.add(new THREE.HemisphereLight(0x3a4b42, 0x0c0a07, 0.7));
+  // Ein weiches Fülllicht, damit man im Laufmodus auch abseits der Tische etwas sieht.
+  scene.add(new THREE.HemisphereLight(0x3a4b42, 0x0c0a07, 0.95));
+  const fill = new THREE.PointLight(0xffdcb0, 9, 20, 2);
+  fill.position.set(0, 5.8, 8.6);
+  scene.add(fill);
 
   return { chandelierPoints, floor };
 }

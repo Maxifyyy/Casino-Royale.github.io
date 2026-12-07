@@ -149,6 +149,20 @@ export function createDirector({ camera, cineEl, subEl, reduced = false }) {
     }
   }
 
+  /** Adopt the camera that is currently on screen (used when leaving walk mode). */
+  function syncFrom() {
+    const fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    base = {
+      pos: camera.position.clone(),
+      look: camera.position.clone().add(fwd.multiplyScalar(3)),
+      fov: camera.fov,
+    };
+    cur.pos.copy(base.pos);
+    cur.look.copy(base.look);
+    cur.fov = base.fov;
+  }
+
   function skip() {
     if (!seq) return;
     const last = seq.segments[seq.segments.length - 1];
@@ -165,6 +179,7 @@ export function createDirector({ camera, cineEl, subEl, reduced = false }) {
     snap,
     update,
     skip,
+    syncFrom,
     setText,
     get busy() {
       return !!seq;

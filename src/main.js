@@ -10,12 +10,20 @@ import { createBlackjack } from './games/blackjack.js';
 import { createDice } from './games/dice.js';
 import { createSlots } from './games/slots.js';
 import { createWheel } from './games/wheel.js';
+import { createBilliards } from './games/billiards.js';
+import { createPoker } from './games/poker.js';
+import { buildRooms } from './meshes/rooms.js';
+import { buildNpcs } from './meshes/npcs.js';
+import { createAvatar } from './avatar.js';
+import { createBarUI } from './bar.js';
 
 const el = (id) => document.getElementById(id);
 const stage = el('stage');
 
 const engine = createEngine(stage);
 const hall = buildHall(engine.scene);
+const rooms = buildRooms(engine.scene);
+const npcs = buildNpcs(engine.scene);
 const store = createStore(renderAccount);
 const audio = createAudio();
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -192,11 +200,22 @@ const ctx = {
   games.push(factory(ctx));
 });
 
+// Billard und das geheime Pokerspiel stehen im Saal, nicht im Menü.
+games.push(createBilliards(ctx), createPoker(ctx));
+
+// Die Automatenwand: neben dem Hauptgerät stehen drei weitere Maschinen.
+const MACHINE_X = [9.6, 11.6, 13.6, 15.6];
+['II', 'III', 'IV'].forEach((suffix, i) => {
+  games.push(createSlots(ctx, { id: `slots${i + 2}`, name: `Spielautomat ${suffix}`, x: MACHINE_X[i + 1], z: -9.6, hidden: true }));
+});
+
 /* ---------------------------------------------------------------- menu */
 function buildMenu() {
   const grid = el('table-grid');
   grid.innerHTML = '';
-  games.forEach((g, i) => {
+  games
+    .filter((g) => !g.hidden)
+    .forEach((g, i) => {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'table-card';
@@ -218,7 +237,7 @@ function openSheet(node) {
 }
 
 function closeSheets() {
-  ['menu', 'shop', 'over'].forEach((id) => el(id).classList.add('hidden'));
+  ['menu', 'shop', 'over', 'drinks'].forEach((id) => el(id).classList.add('hidden'));
   sheetOpen = null;
 }
 
@@ -226,8 +245,13 @@ let selectedId = null;
 
 let introToken = 0;
 
-async function selectTable(game) {
+async function selectTable(game, opts = {}) {
   introToken++;
+  returnWalk = !!opts.fromWalk;
+  if (walking) {
+    setWalking(false);
+    director.syncFrom();
+  }
   closeSheets();
   audio.unlock();
   selectedId = game.id;
@@ -238,6 +262,10 @@ async function selectTable(game) {
   );
   active = game;
   game.enter?.();
+  const betting = game.id !== 'billiards' && game.id !== 'poker';
+  el('chips').hidden = !betting;
+  const stakeBox = document.querySelector('.stake');
+  if (stakeBox) stakeBox.hidden = !betting;
   el('hud').classList.remove('hidden');
   setHint(game.hint ?? '');
   setStake(0);
@@ -256,7 +284,10 @@ function paintActions() {
 
 function goMenu() {
   if (director.busy) return;
+  active?.leave?.();
   active = null;
+  returnWalk = false;
+  setWalking(false);
   el('actions').innerHTML = '';
   setHint('');
   setStake(0);
@@ -319,6 +350,160 @@ function showOver() {
   director.goTo(VIEWS.menu, 2.4);
 }
 
+/* ------------------------------------------------------------- walking */
+const avatar = createAvatar({
+  scene: engine.scene,
+  camera: engine.camera,
+  host: stage,
+  bounds: { x: 16.4, z: 13.4 },
+});
+
+avatar.setColliders([
+  ...rooms.colliders,
+  { x0: -2.7, x1: 2.7, z0: -1.0, z1: 4.2 }, // Roulette
+  { x0: -8.3, x1: -3.9, z0: -0.7, z1: 2.7 }, // Blackjack
+  { x0: 3.9, x1: 8.3, z0: -0.7, z1: 2.7 }, // Sic Bo
+  { x0: -13.5, x1: -9.7, z0: -11.3, z1: -7.5 }, // Glücksrad
+  { x0: -5.3, x1: 5.3, z0: -13.0, z1: -11.5 }, // Bar
+  { x0: -7.1, x1: -3.3, z0: -7.8, z1: -5.0 }, // Billard
+  { x0: -15.3, x1: -12.7, z0: 7.7, z1: 10.3 }, // Pokertisch
+  ...MACHINE_X.map((x) => ({ x0: x - 0.72, x1: x + 0.72, z0: -10.3, z1: -8.9 })),
+]);
+
+let walking = false;
+let walkedOnce = false;
+let returnWalk = false;
+let spot = null;
+
+const interactables = [];
+function addSpot(pos, radius, label, action) {
+  interactables.push({ pos: new THREE.Vector3(pos[0], 0, pos[1]), radius, label, action });
+}
+
+// Wo man vor welchem Tisch steht (x/z). Ohne Eintrag wird der Kamerastandort genutzt.
+const STAND = {
+  poker: [-14.0, 7.25],
+  billiards: [-5.2, -4.2],
+  roulette: [0, 4.35],
+  blackjack: [-6.1, 3.5],
+  dice: [6.1, 3.5],
+  slots: [11.6, -7.2],
+  slots2: [9.6, -7.2],
+  slots3: [13.6, -7.2],
+  slots4: [15.6, -7.2],
+  wheel: [-11.6, -6.6],
+};
+
+for (const g of games) {
+  if (!g.camera) continue;
+  let at = STAND[g.id];
+  if (!at) {
+    const [cx, , cz] = g.camera.pos;
+    at = [cx, cz + 0.6];
+  }
+  addSpot(at, 2.0, g.name, () => selectTable(g, { fromWalk: true }));
+}
+addSpot([0, -10.2], 2.4, 'Zur Bar', openDrinks);
+for (const n of npcs.list) {
+  addSpot([n.pos.x, n.pos.z], n.radius, n.name, () => talk(n));
+}
+
+const barUI = createBarUI({
+  listEl: el('drink-list'),
+  store,
+  audio,
+  toast,
+  onDrink(d) {
+    avatar.giveGlass(d.glass, d.color);
+    toast(`${d.name} · ${eur(d.price)} — ${d.fizz}`);
+    renderAccount();
+  },
+});
+
+function openDrinks() {
+  barUI.render();
+  openSheet(el('drinks'));
+  audio.click?.();
+}
+
+let bubbleT = 0;
+const talked = new Map();
+function talk(npc) {
+  const count = (talked.get(npc.id) || 0) + 1;
+  talked.set(npc.id, count);
+  const line = count > 1 && npc.react ? npc.react() : npc.line();
+  const b = el('bubble');
+  b.innerHTML = `<b>${npc.name}</b>${line}`;
+  b.classList.add('on');
+  clearTimeout(bubbleT);
+  bubbleT = setTimeout(() => b.classList.remove('on'), 6500);
+  audio.click?.();
+}
+
+function updatePrompt() {
+  let best = null;
+  let bd = Infinity;
+  for (const it of interactables) {
+    const d = (it.pos.x - avatar.pos.x) ** 2 + (it.pos.z - avatar.pos.z) ** 2;
+    if (d < it.radius * it.radius && d < bd) {
+      bd = d;
+      best = it;
+    }
+  }
+  if (best === spot) return;
+  spot = best;
+  const p = el('prompt');
+  if (best) {
+    el('prompt-label').textContent = best.label;
+    p.classList.remove('hidden');
+    requestAnimationFrame(() => p.classList.add('on'));
+  } else {
+    p.classList.remove('on');
+    p.classList.add('hidden');
+  }
+}
+
+function useNearest() {
+  if (!walking || !spot) return;
+  audio.click?.();
+  spot.action();
+}
+
+function setWalking(on) {
+  if (walking === on) return;
+  walking = on;
+  el('app').classList.toggle('walking', on);
+  el('walk-hud').classList.toggle('hidden', !on);
+  el('btn-walk').setAttribute('aria-pressed', String(on));
+  if (on) {
+    closeSheets();
+    active = null;
+    returnWalk = false;
+    el('actions').innerHTML = '';
+    el('hud').classList.remove('hidden');
+    setHint('');
+    setStake(0);
+    avatar.enable(walkedOnce ? [avatar.pos.x, avatar.pos.z] : [0, 9.2]);
+    walkedOnce = true;
+    spot = null;
+    audio.click?.();
+  } else {
+    avatar.disable();
+    el('prompt').classList.remove('on');
+    el('prompt').classList.add('hidden');
+    el('bubble').classList.remove('on');
+    spot = null;
+  }
+}
+
+function backToWalk() {
+  active?.leave?.();
+  active = null;
+  el('actions').innerHTML = '';
+  setStake(0);
+  setWalking(true);
+}
+
 /* --------------------------------------------------------------- wiring */
 function boot() {
   buildChips();
@@ -361,6 +546,17 @@ function boot() {
       }, 3500);
     }
   });
+  el('btn-walk').addEventListener('click', () => setWalking(!walking));
+  el('menu-walk').addEventListener('click', () => {
+    closeSheets();
+    setWalking(true);
+  });
+  el('prompt').addEventListener('click', (e) => {
+    e.stopPropagation();
+    useNearest();
+  });
+  el('drinks-close').addEventListener('click', () => closeSheets());
+
   el('over-btn').addEventListener('click', () => {
     store.reset();
     games.forEach((g) => g.reset?.());
@@ -374,12 +570,21 @@ function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (director.busy) director.skip();
-      else if (sheetOpen && sheetOpen.id !== 'over') goMenu();
+      else if (sheetOpen && sheetOpen.id !== 'over') {
+        if (walking) closeSheets();
+        else goMenu();
+      } else if (active && returnWalk) backToWalk();
+      else if (walking) goMenu();
     }
     if (e.key === ' ' && director.busy) {
       e.preventDefault();
       director.skip();
     }
+    if ((e.key === 'e' || e.key === 'E') && walking) {
+      e.preventDefault();
+      useNearest();
+    }
+    if ((e.key === 'f' || e.key === 'F') && !sheetOpen && !director.busy) setWalking(!walking);
     if ((e.key === 'm' || e.key === 'M') && !sheetOpen) goMenu();
   });
 
@@ -417,6 +622,7 @@ async function playIntro() {
 }
 
 function onPointerDown(e) {
+  if (walking) return; // im Laufmodus steuert der Avatar Kamera und Figur
   if (director.busy) {
     director.skip();
     return;
@@ -446,7 +652,13 @@ function frame(now) {
   last = now;
   acc += dt;
 
-  director.update(dt);
+  if (walking) {
+    avatar.update(dt, acc);
+    updatePrompt();
+  } else {
+    director.update(dt);
+  }
+  npcs.update(dt, acc);
   for (const g of games) g.update?.(dt, acc);
 
   engine.render();
@@ -456,4 +668,4 @@ function frame(now) {
 boot();
 
 // expose a couple of handles for debugging in the console
-window.__casino = { store, games, director, engine, selectTable };
+window.__casino = { store, games, director, engine, selectTable, avatar, npcs, rooms, setWalking };
