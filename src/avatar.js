@@ -239,6 +239,9 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   let sitting = false;
   let stepAcc = 0;
   let onStep = null;
+  let floorY = 0;
+  let upperZones = [];
+  let ramps = [];
 
   function onKey(e, down) {
     if (!enabled) return;
@@ -345,8 +348,37 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
 
+  /** Höhe des Bodens an dieser Stelle (Treppe interpoliert, Galerie ist oben). */
+  function sampleFloor(x, z) {
+    let y = 0;
+    for (const r of ramps) {
+      if (x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) {
+        const t = Math.min(1, Math.max(0, (z - r.z0) / (r.z1 - r.z0)));
+        y = Math.max(y, r.y0 + (r.y1 - r.y0) * t);
+      }
+    }
+    for (const zo of upperZones) {
+      if (x > zo.x0 && x < zo.x1 && z > zo.z0 && z < zo.z1) y = Math.max(y, zo.y);
+    }
+    return y;
+  }
+
+  function onUpper(x, z) {
+    for (const zo of upperZones) {
+      if (x > zo.x0 && x < zo.x1 && z > zo.z0 && z < zo.z1) return true;
+    }
+    for (const r of ramps) {
+      if (x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true;
+    }
+    return false;
+  }
+
   function blocked(x, z) {
+    const level = floorY > 2 ? 1 : 0;
+    // Auf der Galerie darf man nicht ins Leere treten
+    if (level === 1 && !onUpper(x, z)) return true;
     for (const c of colliders) {
+      if ((c.level ?? 0) !== level) continue;
       if (x > c.x0 - R && x < c.x1 + R && z > c.z0 - R && z < c.z1 + R) return true;
     }
     return false;
@@ -359,6 +391,11 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     const lerp = Math.min(1, dt * 16);
     yaw += (yawTarget - yaw) * lerp;
     pitch += (pitchTarget - pitch) * lerp;
+
+    // Bodenhöhe: Treppe und Galerie
+    const targetFloor = sampleFloor(pos.x, pos.z);
+    if (Math.abs(targetFloor - floorY) > 0.002) floorY += (targetFloor - floorY) * Math.min(1, dt * 12);
+    else floorY = targetFloor;
 
     // Schwerkraft für den Sprung
     if (!sitting) {
@@ -411,7 +448,7 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       phase += dt * 1.2;
     }
 
-    group.position.set(pos.x, height - (sitting ? 0.36 : 0), pos.z);
+    group.position.set(pos.x, floorY + height - (sitting ? 0.36 : 0), pos.z);
     root.rotation.y = yaw;
 
     // Lauf- und Atemanimation
@@ -434,7 +471,7 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     torso.scale.y = 1 + Math.sin(now * 1.7) * 0.008;
 
     // Kamera
-    const eyeY = 1.62 + height - (sitting ? 0.44 : 0);
+    const eyeY = 1.62 + height + floorY - (sitting ? 0.44 : 0);
     if (view === 'first') {
       // Erste Person: Modell ausblenden, Kamera auf Augenhöhe
       group.visible = false;
@@ -455,13 +492,13 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       const horiz = Math.cos(pitch) * dist;
       const cx = pos.x - Math.sin(yaw) * horiz;
       const cz = pos.z - Math.cos(yaw) * horiz;
-      const cy = (sitting ? 1.18 : 1.52) + Math.sin(pitch) * dist + height;
+      const cy = (sitting ? 1.18 : 1.52) + Math.sin(pitch) * dist + height + floorY;
       camera.position.set(
         Math.max(-bounds.x + 0.2, Math.min(bounds.x - 0.2, cx)),
         Math.max(0.5, cy),
         Math.max(-bounds.z + 0.2, Math.min(bounds.z - 0.2, cz))
       );
-      camera.lookAt(pos.x + Math.sin(yaw) * 1.8, (sitting ? 1.0 : 1.32) + height, pos.z + Math.cos(yaw) * 1.8);
+      camera.lookAt(pos.x + Math.sin(yaw) * 1.8, (sitting ? 1.0 : 1.32) + height + floorY, pos.z + Math.cos(yaw) * 1.8);
       if (Math.abs(camera.fov - 52) > 0.01) {
         camera.fov = 52;
         camera.updateProjectionMatrix();
@@ -482,6 +519,21 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     },
     setColliders(list) {
       colliders = list;
+    },
+    setFloors({ zones = [], ramps: r = [] } = {}) {
+      upperZones = zones;
+      ramps = r;
+    },
+    get floor() {
+      return floorY;
+    },
+    teleport(x, z, y = 0) {
+      pos.x = x;
+      pos.z = z;
+      floorY = y;
+      height = 0;
+      vy = 0;
+      speed = 0;
     },
     enable(at) {
       if (at) pos.set(at[0], 0, at[1]);

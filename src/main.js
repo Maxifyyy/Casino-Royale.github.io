@@ -14,6 +14,7 @@ import { createBilliards } from './games/billiards.js';
 import { createPoker } from './games/poker.js';
 import { buildRooms } from './meshes/rooms.js';
 import { buildNpcs } from './meshes/npcs.js';
+import { buildUpper } from './meshes/upper.js';
 import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
 import { createProgress } from './progress.js';
@@ -26,6 +27,7 @@ const engine = createEngine(stage);
 const hall = buildHall(engine.scene);
 const rooms = buildRooms(engine.scene);
 const npcs = buildNpcs(engine.scene);
+const upper = buildUpper(engine.scene);
 const store = createStore(renderAccount);
 const audio = createAudio();
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -369,8 +371,11 @@ const avatar = createAvatar({
   bounds: { x: 16.4, z: 13.4 },
 });
 
+avatar.setFloors({ zones: upper.zones, ramps: upper.ramps });
+
 avatar.setColliders([
   ...rooms.colliders,
+  ...upper.colliders,
   { x0: -2.7, x1: 2.7, z0: -1.0, z1: 4.2 }, // Roulette
   { x0: -8.3, x1: -3.9, z0: -0.7, z1: 2.7 }, // Blackjack
   { x0: 3.9, x1: 8.3, z0: -0.7, z1: 2.7 }, // Sic Bo
@@ -415,6 +420,12 @@ for (const g of games) {
   addSpot(at, 2.0, g.name, () => selectTable(g, { fromWalk: true }));
 }
 addSpot([0, -10.2], 2.4, 'Zur Bar', openDrinks);
+addSpot([15.6, 0.0], 1.9, 'Aufzug', () => {
+  const up = avatar.floor > 2;
+  avatar.teleport(15.6, 0.4, up ? 0 : 4.1);
+  audio.elevator?.();
+  toast(up ? 'Erdgeschoss' : 'Galerie · VIP-Lounge');
+});
 for (const n of npcs.list) {
   addSpot([n.pos.x, n.pos.z], n.radius, n.name, () => talk(n));
 }
@@ -457,6 +468,10 @@ avatar.onStep = () => audio.footstep?.('carpet');
 
 /* Welcher Bereich des Casinos gerade betreten ist. */
 function zoneAt(x, z) {
+  if (avatar.floor > 2) {
+    if (x < -12.8 && z > -6.2 && z < 2) return { id: 'vip', label: 'VIP · Privé' };
+    return { id: 'galerie', label: 'Galerie' };
+  }
   if (x > 12.2 && x < 16.8 && z > 6.2) return x < 14.5 ? { id: 'damen', label: 'Damen' } : { id: 'herren', label: 'Herren' };
   if (x < -11.6 && x > -16.8 && z > 6.2) return { id: 'staff', label: 'Staff Only' };
   if (z < -10.4) return { id: 'bar', label: 'Bar' };
@@ -758,6 +773,7 @@ function frame(now) {
     director.update(dt);
   }
   npcs.update(dt, acc, avatar.pos);
+  upper.update?.(dt);
   ui.update?.(dt);
   for (const g of games) g.update?.(dt, acc);
 
@@ -768,4 +784,4 @@ function frame(now) {
 boot();
 
 // expose a couple of handles for debugging in the console
-window.__casino = { store, games, director, engine, selectTable, avatar, npcs, rooms, setWalking };
+window.__casino = { store, games, director, engine, selectTable, avatar, npcs, rooms, setWalking, upper };
