@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Casino Royale 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/index-CGWejlQV.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-6xD8n171.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="stage"></canvas>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <header class="bar-top">
+      <div class="brand">
+        <span class="b1">Casino</span><span class="b2">Royale</span><em>3D</em>
+      </div>
+      <div class="account">
+        <div class="bal-label">Kontostand</div>
+        <div class="bal" id="balance">1.000 €</div>
+        <div class="delta" id="delta">Startkapital</div>
+        <div class="debt" id="debt" hidden>
+          <i></i><span id="debt-t">Kreditrahmen</span>
+        </div>
+      </div>
+      <button class="icon-btn" id="btn-menu" type="button">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+        <span>Tische</span>
+      </button>
+    </header>
+
+    <div class="bar-bottom">
+      <div class="chips" id="chips" aria-label="Jeton wählen"></div>
+      <div class="table-controls" id="actions"></div>
+      <div class="stake"><span>Auf dem Tisch</span><b id="stake">0 €</b></div>
+    </div>
+    <div id="hint" class="hint"></div>
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <!-- ============ CUTSCENE ============ -->
+  <div id="cine" class="cine hidden">
+    <div class="letterbox top"></div>
+    <div class="letterbox bottom"></div>
+    <p class="cine-sub" id="cine-sub"></p>
+    <div class="cine-skip">Klicken zum Überspringen</div>
+  </div>
+
+  <!-- ============ TABLE MENU ============ -->
+  <div id="menu" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Tische">
+    <div class="sheet-inner">
+      <p class="sheet-kicker">Salon · Erdgeschoss</p>
+      <h1 class="sheet-title">Wählen Sie Ihren Tisch</h1>
+      <p class="sheet-sub">Fünf Spiele, eine Nacht. Ihr Kreditrahmen entscheidet, wie lange Sie bleiben.</p>
+      <div class="table-grid" id="table-grid"></div>
+      <div class="sheet-foot">
+        <button class="btn ghost" id="menu-shop" type="button">Kredit-Shop</button>
+        <button class="btn ghost" id="menu-replay" type="button">Intro erneut ansehen</button>
+        <button class="btn ghost" id="menu-reset" type="button">Spiel zurücksetzen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SHOP ============ -->
+  <div id="shop" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Kredit-Shop">
+    <div class="sheet-inner narrow">
+      <p class="sheet-kicker">Diskret · Zimmer 14</p>
+      <h1 class="sheet-title">Kredit-Shop</h1>
+      <p class="sheet-sub">Der Saal leiht nur gegen Vertrauen. Jede Stufe hebt Ihren Rahmen — und Ihr Risiko.</p>
+      <div class="credit-list" id="credit-list"></div>
+      <div class="sheet-foot">
+        <button class="btn ghost" id="shop-close" type="button">Zurück</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="over" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Spielende">
+    <div class="sheet-inner narrow center">
+      <p class="sheet-kicker">Der Saal schließt</p>
+      <h1 class="sheet-title">Game Over</h1>
+      <p class="sheet-sub" id="over-sub">Sie können sich nicht einmal mehr den kleinsten Einsatz leisten.</p>
+      <dl class="stats" id="over-stats"></dl>
+      <div class="sheet-foot center">
+        <button class="btn primary" id="over-btn" type="button">Neu starten</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ LOADER ============ -->
+  <div id="loader">
+    <div class="loader-mark"><span>Casino</span><span>Royale</span></div>
+    <div class="loader-bar"><i id="loader-bar"></i></div>
+    <p id="loader-text">Der Saal wird vorbereitet …</p>
+  </div>
+</div>
+</body>
+</html>
