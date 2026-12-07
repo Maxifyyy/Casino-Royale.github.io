@@ -103,6 +103,25 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   nose.rotation.x = Math.PI / 2;
   nose.position.set(0, -0.005, 0.112);
   head.add(nose);
+
+  // Sonnenbrille (Accessoire, standardmäßig aus)
+  const glasses = new THREE.Group();
+  glasses.visible = false;
+  head.add(glasses);
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.005, 6, 14), MAT.lapel);
+    rim.position.set(side * 0.038, 0.022, 0.104);
+    glasses.add(rim);
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.026, 14),
+      new THREE.MeshPhysicalMaterial({ color: 0x0a0d12, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.6 })
+    );
+    lens.position.set(side * 0.038, 0.022, 0.102);
+    glasses.add(lens);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.004, 0.004), MAT.lapel);
+  bridge.position.set(0, 0.024, 0.106);
+  glasses.add(bridge);
   for (const s of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), MAT.lapel);
     eye.position.set(s * 0.038, 0.022, 0.1);
@@ -124,6 +143,13 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     arm.rotation.z = side * 0.06;
     root.add(arm);
   }
+
+  // goldene Armbanduhr (Accessoire, standardmäßig aus)
+  const watch = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.008, 6, 18), MAT.gold);
+  watch.rotation.x = Math.PI / 2;
+  watch.position.set(0, -0.36, 0);
+  watch.visible = false;
+  armL.add(watch);
 
   /* ------------------------------------------------------------ Beine */
   const legL = new THREE.Group();
@@ -206,6 +232,13 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   let colliders = [];
   let touchMove = { x: 0, y: 0 };
   const pointers = new Map();
+  let view = 'third';
+  let vy = 0;
+  let height = 0;
+  let grounded = true;
+  let sitting = false;
+  let stepAcc = 0;
+  let onStep = null;
 
   function onKey(e, down) {
     if (!enabled) return;
@@ -327,10 +360,19 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     yaw += (yawTarget - yaw) * lerp;
     pitch += (pitchTarget - pitch) * lerp;
 
+    // Schwerkraft für den Sprung
+    if (!sitting) {
+      vy -= 12 * dt;
+      height = Math.max(0, height + vy * dt);
+      grounded = height <= 0.0001 && vy <= 0;
+      if (grounded) vy = 0;
+    }
+
     const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     const s = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     let ix = s - touchMove.x;
     let iz = f - touchMove.y;
+    if (sitting && (Math.abs(ix) > 0.05 || Math.abs(iz) > 0.05)) stand();
     const len = Math.hypot(ix, iz);
     if (len > 1) {
       ix /= len;
@@ -360,11 +402,16 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       let d = ((want - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
       yaw += d * Math.min(1, dt * 10);
       phase += dt * (4 + speed * 2.4);
+      stepAcc += speed * dt;
+      if (stepAcc > 0.9) {
+        stepAcc = 0;
+        onStep?.();
+      }
     } else {
       phase += dt * 1.2;
     }
 
-    group.position.set(pos.x, 0, pos.z);
+    group.position.set(pos.x, height - (sitting ? 0.36 : 0), pos.z);
     root.rotation.y = yaw;
 
     // Lauf- und Atemanimation
@@ -376,24 +423,49 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     else armL.rotation.x = -0.15 + Math.sin(phase * 0.7) * 0.05;
     armR.rotation.x = hasGlass ? -0.55 : swing * 0.8;
     root.position.y = Math.abs(Math.sin(phase)) * 0.028 * walk;
+    if (sitting) {
+      legL.rotation.x = -1.35;
+      legR.rotation.x = -1.3;
+      armL.rotation.x = -0.45;
+      armR.rotation.x = hasGlass ? -0.85 : -0.45;
+      root.position.y = 0;
+    }
     head.rotation.y = Math.sin(phase * 0.31) * 0.16 * (1 - walk);
     torso.scale.y = 1 + Math.sin(now * 1.7) * 0.008;
 
     // Kamera
-    const dist = camDist;
-    const horiz = Math.cos(pitch) * dist;
-    const cx = pos.x - Math.sin(yaw) * horiz;
-    const cz = pos.z - Math.cos(yaw) * horiz;
-    const cy = 1.52 + Math.sin(pitch) * dist;
-    camera.position.set(
-      Math.max(-bounds.x + 0.2, Math.min(bounds.x - 0.2, cx)),
-      Math.max(0.5, cy),
-      Math.max(-bounds.z + 0.2, Math.min(bounds.z - 0.2, cz))
-    );
-    camera.lookAt(pos.x + Math.sin(yaw) * 1.8, 1.32, pos.z + Math.cos(yaw) * 1.8);
-    if (Math.abs(camera.fov - 52) > 0.01) {
-      camera.fov = 52;
-      camera.updateProjectionMatrix();
+    const eyeY = 1.62 + height - (sitting ? 0.44 : 0);
+    if (view === 'first') {
+      // Erste Person: Modell ausblenden, Kamera auf Augenhöhe
+      group.visible = false;
+      camera.position.set(pos.x, eyeY, pos.z);
+      const cp = Math.cos(pitch);
+      camera.lookAt(
+        pos.x + Math.sin(yaw) * cp * 2,
+        eyeY - Math.sin(pitch) * 2,
+        pos.z + Math.cos(yaw) * cp * 2
+      );
+      if (Math.abs(camera.fov - 68) > 0.01) {
+        camera.fov = 68;
+        camera.updateProjectionMatrix();
+      }
+    } else {
+      group.visible = true;
+      const dist = camDist;
+      const horiz = Math.cos(pitch) * dist;
+      const cx = pos.x - Math.sin(yaw) * horiz;
+      const cz = pos.z - Math.cos(yaw) * horiz;
+      const cy = (sitting ? 1.18 : 1.52) + Math.sin(pitch) * dist + height;
+      camera.position.set(
+        Math.max(-bounds.x + 0.2, Math.min(bounds.x - 0.2, cx)),
+        Math.max(0.5, cy),
+        Math.max(-bounds.z + 0.2, Math.min(bounds.z - 0.2, cz))
+      );
+      camera.lookAt(pos.x + Math.sin(yaw) * 1.8, (sitting ? 1.0 : 1.32) + height, pos.z + Math.cos(yaw) * 1.8);
+      if (Math.abs(camera.fov - 52) > 0.01) {
+        camera.fov = 52;
+        camera.updateProjectionMatrix();
+      }
     }
   }
 
@@ -438,5 +510,49 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     giveGlass,
     clearGlass,
     update,
+    get view() {
+      return view;
+    },
+    get sitting() {
+      return sitting;
+    },
+    setView(v) {
+      view = v === 'first' ? 'first' : 'third';
+      if (!group) return;
+      group.visible = view === 'third';
+    },
+    toggleView() {
+      this.setView(view === 'third' ? 'first' : 'third');
+      return view;
+    },
+    jump() {
+      if (sitting) return;
+      if (grounded) {
+        vy = 4.6;
+        grounded = false;
+      }
+    },
+    sit(down = true) {
+      sitting = down;
+      speed = 0;
+      if (down) vy = 0;
+    },
+    stand() {
+      sitting = false;
+    },
+    applyLook(look = {}) {
+      if (look.suit) {
+        MAT.suit.color.set(look.suit);
+        MAT.lapel.color.set(look.suit).multiplyScalar(0.55);
+      }
+      if (look.hair) MAT.hair.color.set(look.hair);
+      if (look.accessory) {
+        glasses.visible = look.accessory === 'glasses';
+        watch.visible = look.accessory === 'watch';
+      }
+    },
+    set onStep(fn) {
+      onStep = fn;
+    },
   };
 }

@@ -48,6 +48,39 @@ export function createEngine(canvas) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  /* Grafikprofile: Auflösung, Schatten und Bloom lassen sich live umstellen. */
+  const QUALITY = {
+    Low: { dpr: 0.7, shadows: false, shadowSize: 1024, bloom: 0.1, fog: 1.25, exposure: 1.0 },
+    Medium: { dpr: 1, shadows: true, shadowSize: 1024, bloom: 0.14, fog: 1.1, exposure: 0.98 },
+    High: { dpr: 1.3, shadows: true, shadowSize: 2048, bloom: 0.19, fog: 1, exposure: 0.98 },
+    Ultra: { dpr: 1.55, shadows: true, shadowSize: 2048, bloom: 0.21, fog: 0.95, exposure: 1.0 },
+    Cinematic: { dpr: 1.85, shadows: true, shadowSize: 4096, bloom: 0.24, fog: 0.92, exposure: 1.02 },
+  };
+  let qualityName = 'High';
+
+  function setQuality(name) {
+    const q = QUALITY[name] || QUALITY.High;
+    qualityName = name in QUALITY ? name : 'High';
+    renderer.shadowMap.enabled = q.shadows;
+    bloom.strength = q.bloom;
+    renderer.toneMappingExposure = q.exposure;
+    const base = scene.fog?.density || 0.021;
+    if (scene.fog) scene.fog.density = base * q.fog;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(window.innerWidth, window.innerHeight);
+    // Schattenauflösung einmalig anpassen
+    scene.traverse((o) => {
+      if (o.isLight && o.shadow && o.castShadow) {
+        if (o.shadow.mapSize.x !== q.shadowSize) {
+          o.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+          o.shadow.map?.dispose();
+          o.shadow.map = null;
+        }
+      }
+    });
+  }
+
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -69,7 +102,13 @@ export function createEngine(canvas) {
     composer.render();
   }
 
-  return { renderer, scene, camera, composer, bloom, render, resize, raycaster, pointer, size };
+  return {
+    renderer, scene, camera, composer, bloom, render, resize, raycaster, pointer, size,
+    setQuality,
+    get quality() {
+      return qualityName;
+    },
+  };
 }
 
 /** Convert a pointer event into normalised device coordinates. */

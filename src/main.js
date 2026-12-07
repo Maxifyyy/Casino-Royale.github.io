@@ -16,6 +16,8 @@ import { buildRooms } from './meshes/rooms.js';
 import { buildNpcs } from './meshes/npcs.js';
 import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
+import { createProgress } from './progress.js';
+import { createSystemsUI } from './ui/systems.js';
 
 const el = (id) => document.getElementById(id);
 const stage = el('stage');
@@ -182,12 +184,18 @@ const ctx = {
   renderAccount,
   spend(v) {
     store.add(-v);
+    progress.stat('bets');
   },
   win(v) {
     store.add(v);
+    progress.stat('wins');
+    progress.bigWin(v);
+    progress.addXp(Math.max(2, Math.round(v / 20)));
   },
   afterRound() {
     store.bank(0);
+    progress.stat('rounds');
+    progress.addXp(4);
     if (!store.playable()) {
       setTimeout(showOver, 1600);
       return true;
@@ -262,6 +270,9 @@ async function selectTable(game, opts = {}) {
   );
   active = game;
   game.enter?.();
+  if (game.id) {
+    if (progress.visitArea(game.id)) progress.addXp(20);
+  }
   const betting = game.id !== 'billiards' && game.id !== 'poker';
   el('chips').hidden = !betting;
   const stakeBox = document.querySelector('.stake');
@@ -408,6 +419,71 @@ for (const n of npcs.list) {
   addSpot([n.pos.x, n.pos.z], n.radius, n.name, () => talk(n));
 }
 
+const progress = createProgress();
+
+const ui = createSystemsUI({
+  mount: el('app'),
+  progress,
+  actions: {
+    setQuality(q) {
+      engine.setQuality(q);
+      progress.setQuality(q);
+    },
+    setVolume(bus, v) {
+      audio.setBus?.(bus, v);
+    },
+    applyLook(look) {
+      avatar.applyLook(look);
+      progress.setLook(look);
+    },
+    togglePhoto(on) {
+      setPhoto(on);
+    },
+    teleport(id) {
+      goMenu();
+      const g = games.find((x) => x.id === id);
+      if (g) selectTable(g);
+    },
+  },
+  state: {
+    getPlayerPos: () => avatar.pos,
+    getYaw: () => avatar.yaw,
+  },
+});
+
+engine.setQuality(progress.quality);
+avatar.applyLook(progress.look);
+avatar.onStep = () => audio.footstep?.('carpet');
+
+/* Welcher Bereich des Casinos gerade betreten ist. */
+function zoneAt(x, z) {
+  if (x > 12.2 && x < 16.8 && z > 6.2) return x < 14.5 ? { id: 'damen', label: 'Damen' } : { id: 'herren', label: 'Herren' };
+  if (x < -11.6 && x > -16.8 && z > 6.2) return { id: 'staff', label: 'Staff Only' };
+  if (z < -10.4) return { id: 'bar', label: 'Bar' };
+  if (x > 8.4 && z < -8) return { id: 'slots', label: 'Automaten' };
+  if (x < -9.2 && z < -7.4) return { id: 'wheel', label: 'Glücksrad' };
+  if (x > -7.6 && x < -2.8 && z > -8.2 && z < -4.8) return { id: 'billiards', label: 'Billard' };
+  if (Math.abs(x) < 3.2 && z > -1.2 && z < 4.6) return { id: 'roulette', label: 'Roulette' };
+  if (x > -8.4 && x < -3.8 && z > -1.2 && z < 3) return { id: 'blackjack', label: 'Blackjack' };
+  if (x > 3.8 && x < 8.4 && z > -1.2 && z < 3) return { id: 'dice', label: 'Sic Bo' };
+  return { id: 'halle', label: 'Haupthalle' };
+}
+
+let zone = 'halle';
+function trackZone() {
+  const z = zoneAt(avatar.pos.x, avatar.pos.z);
+  if (z.id === zone) return;
+  zone = z.id;
+  if (progress.visitArea(z.id)) progress.addXp(15);
+  ui.setArea(z.label);
+}
+
+function setPhoto(on) {
+  el('app').classList.toggle('photo', on);
+  if (on) el('walk-hud').classList.add('hidden');
+  else if (walking) el('walk-hud').classList.remove('hidden');
+}
+
 const barUI = createBarUI({
   listEl: el('drink-list'),
   store,
@@ -416,6 +492,9 @@ const barUI = createBarUI({
   onDrink(d) {
     avatar.giveGlass(d.glass, d.color);
     toast(`${d.name} · ${eur(d.price)} — ${d.fizz}`);
+    progress.stat('drinks');
+    progress.addXp(5);
+    progress.visitArea('bar');
     renderAccount();
   },
 });
@@ -487,9 +566,14 @@ function setWalking(on) {
     avatar.enable(walkedOnce ? [avatar.pos.x, avatar.pos.z] : [0, 9.2]);
     walkedOnce = true;
     spot = null;
+    zone = 'halle';
+    ui.setWalkMode(true);
+    trackZone();
     audio.click?.();
   } else {
     avatar.disable();
+    avatar.stand();
+    ui.setWalkMode(false);
     el('prompt').classList.remove('on');
     el('prompt').classList.add('hidden');
     el('bubble').classList.remove('on');
@@ -575,7 +659,7 @@ function boot() {
         if (walking) closeSheets();
         else goMenu();
       } else if (active && returnWalk) backToWalk();
-      else if (walking) goMenu();
+      else if (walking) ui.open('settings');
     }
     if (e.key === ' ' && director.busy) {
       e.preventDefault();
@@ -585,8 +669,20 @@ function boot() {
       e.preventDefault();
       useNearest();
     }
-    if ((e.key === 'f' || e.key === 'F') && !sheetOpen && !director.busy) setWalking(!walking);
-    if ((e.key === 'm' || e.key === 'M') && !sheetOpen) goMenu();
+    if ((e.key === 'c' || e.key === 'C') && walking) {
+      const v = avatar.toggleView();
+      toast(v === 'first' ? 'Erste Person' : 'Dritte Person');
+    }
+    if ((e.key === 'f' || e.key === 'F') && walking && !sheetOpen) {
+      if (avatar.sitting) avatar.stand();
+      else avatar.sit();
+    }
+    if (e.key === ' ' && walking && !director.busy) {
+      e.preventDefault();
+      avatar.jump();
+    }
+    if ((e.key === 'f' || e.key === 'F') && !walking && !sheetOpen && !director.busy) setWalking(true);
+    // M, P und I gehören der UI (Karte, Profil, Inventar).
   });
 
   stage.addEventListener('pointerdown', onPointerDown);
@@ -656,10 +752,13 @@ function frame(now) {
   if (walking) {
     avatar.update(dt, acc);
     updatePrompt();
+    trackZone();
+    audio.setListener?.(engine.camera.position, avatar.yaw);
   } else {
     director.update(dt);
   }
   npcs.update(dt, acc, avatar.pos);
+  ui.update?.(dt);
   for (const g of games) g.update?.(dt, acc);
 
   engine.render();
