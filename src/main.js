@@ -431,6 +431,7 @@ const talked = new Map();
 function talk(npc) {
   const count = (talked.get(npc.id) || 0) + 1;
   talked.set(npc.id, count);
+  npc.say?.();
   const line = count > 1 && npc.react ? npc.react() : npc.line();
   const b = el('bubble');
   b.innerHTML = `<b>${npc.name}</b>${line}`;
@@ -658,7 +659,7 @@ function frame(now) {
   } else {
     director.update(dt);
   }
-  npcs.update(dt, acc);
+  npcs.update(dt, acc, avatar.pos);
   for (const g of games) g.update?.(dt, acc);
 
   engine.render();

@@ -44,7 +44,7 @@ export function createEngine(canvas) {
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(size.x, size.y);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.24, 0.55, 1.05);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.19, 0.5, 1.12);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 

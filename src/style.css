@@ -337,6 +337,27 @@ button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; 
 }
 .drink-row .btn { min-width: 104px; }
 
+/* Virtueller Joystick (Touch) */
+.stick {
+  position: absolute; left: 0; top: 0; width: 132px; height: 132px; margin: -66px 0 0 -66px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(216, 178, 100, 0.14), rgba(8, 12, 11, 0.4) 68%, transparent 72%);
+  border: 1px solid rgba(216, 178, 100, 0.45);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.45), 0 10px 30px rgba(0, 0, 0, 0.4);
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.stick.on { opacity: 1; }
+.stick::after {
+  content: ''; position: absolute; inset: 26px; border-radius: 50%;
+  border: 1px dashed rgba(216, 178, 100, 0.2);
+}
+.stick-knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 240, 205, 0.95), rgba(216, 178, 100, 0.85) 46%, rgba(120, 88, 30, 0.9));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
 /* ================= responsive ================= */
 @media (max-width: 900px) {
   .bar-top { gap: 10px; padding: 10px 12px; margin: 10px 10px 0; }
@@ -351,7 +372,7 @@ button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; 
   .btn { padding: 9px 12px; font-size: 10px; }
   .hint { display: none; }
   .stats { gap: 10px 16px; }
-  .prompt { bottom: 20px; font-size: 10px; }
+  .prompt { bottom: 26px; font-size: 10px; }
   .bubble { bottom: 76px; font-size: 15px; padding: 12px 14px; }
   .walk-help { display: none; }
   .drink-row { flex-wrap: wrap; gap: 8px 12px; }

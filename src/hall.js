@@ -32,43 +32,114 @@ export function buildHall(scene) {
     roughness: 0.4,
     metalness: 0.03,
   });
-  const marbleMat = new THREE.MeshStandardMaterial({
+  // Politur statt matter Fläche: der Klarlack lässt das Licht an den Adern entlanglaufen.
+  const marbleMat = new THREE.MeshPhysicalMaterial({
     map: marbleTex.map,
     normalMap: marbleTex.normal,
     roughnessMap: marbleTex.rough,
-    roughness: 0.14,
-    metalness: 0.04,
-    envMapIntensity: 0.9,
+    roughness: 0.12,
+    metalness: 0.05,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.15,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex.map,
     normalMap: wallTex.normal,
+    normalScale: new THREE.Vector2(1.25, 1.25),
     roughnessMap: wallTex.rough,
-    roughness: 0.88,
+    roughness: 0.92,
     metalness: 0.02,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     map: brassTex.map,
     normalMap: brassTex.normal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
     roughnessMap: brassTex.rough,
     metalness: 1,
-    roughness: 0.28,
-    envMapIntensity: 1.25,
+    roughness: 0.24,
+    envMapIntensity: 1.4,
   });
-  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x101a18, roughness: 0.9, metalness: 0.05 });
+  // Patina: dieselben Maps, dunkler und rauer — für Ecken, Sockel und Fugen.
+  const patinaMat = new THREE.MeshStandardMaterial({
+    map: brassTex.map,
+    normalMap: brassTex.normal,
+    roughnessMap: brassTex.rough,
+    color: 0x8e9a74,
+    metalness: 1,
+    roughness: 0.62,
+    envMapIntensity: 0.85,
+  });
+  const frameMat = new THREE.MeshStandardMaterial({
+    map: woodTex.map,
+    normalMap: woodTex.normal,
+    roughnessMap: woodTex.rough,
+    roughness: 0.42,
+    metalness: 0.04,
+  });
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x080605 });
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x0f1916, roughness: 0.92, metalness: 0.04 });
   const leatherMat = new THREE.MeshStandardMaterial({ color: 0x2b1410, roughness: 0.7, metalness: 0.02 });
 
+  /* Kontaktdunkelheit: ein weicher Radialverlauf, der unter Möbeln dunkelt. */
+  const aoTex = (() => {
+    const S = 128;
+    const cv = canvas(S, S);
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(S / 2, S / 2, S * 0.04, S / 2, S / 2, S * 0.5);
+    g.addColorStop(0, 'rgba(0,0,0,0.9)');
+    g.addColorStop(0.52, 'rgba(0,0,0,0.44)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    return tex(cv, { srgb: false, aniso: 2 });
+  })();
+  const aoMat = new THREE.MeshBasicMaterial({
+    map: aoTex,
+    color: 0x000000,
+    transparent: true,
+    opacity: 0.7,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
+  /* Staub im Licht: ein weicher Punkt, viele davon, additiv und sehr dezent. */
+  const dustTex = (() => {
+    const S = 32;
+    const cv = canvas(S, S);
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0, 'rgba(255,246,224,1)');
+    g.addColorStop(0.45, 'rgba(255,236,196,0.5)');
+    g.addColorStop(1, 'rgba(255,230,180,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    return tex(cv, { srgb: false, aniso: 1 });
+  })();
+
   /* ------------------------------------------------------------ floor */
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM.w, ROOM.d),
-    new THREE.MeshStandardMaterial({
-      map: carpetTex.map,
-      normalMap: carpetTex.normal,
-      roughnessMap: carpetTex.rough,
-      roughness: 0.95,
-      metalness: 0,
-    })
-  );
+  // Unterteilt, damit die Höhenkarte den Flor als echte Wölbung zeigt.
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: carpetTex.map,
+    normalMap: carpetTex.normal,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: carpetTex.rough,
+    roughness: 0.97,
+    metalness: 0,
+  });
+  // tex.js liefert je nach Fassung eine Höhenkarte — nur verwenden, wenn es
+  // wirklich eine Textur ist (der Kollege baut tex.js parallel um).
+  const carpetHeight = carpetTex.height && carpetTex.height.isTexture ? carpetTex.height : null;
+  if (carpetHeight) {
+    floorMat.displacementMap = carpetHeight;
+    floorMat.displacementScale = 0.035;
+    floorMat.displacementBias = -0.0175;
+  } else {
+    // ohne Höhenkarte tut es die Normalenkarte als Bump für Naht und Flor
+    floorMat.bumpMap = carpetTex.normal;
+    floorMat.bumpScale = 0.12;
+  }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d, 160, 130), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
@@ -88,10 +159,36 @@ export function buildHall(scene) {
   }
 
   /* ------------------------------------------------------------ ceiling */
+  // Kassettendecke: die Deckenfläche liegt höher, dazwischen laufen Stege —
+  // dadurch bekommen die Fächer echte Tiefe statt einer flachen Platte.
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilingMat);
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = ROOM.h;
+  ceiling.position.y = ROOM.h + 0.22;
   scene.add(ceiling);
+
+  const cofferMat = new THREE.MeshStandardMaterial({ color: 0x0b1411, roughness: 0.84, metalness: 0.08 });
+  const XCUT = [-17, -12, -6, 0, 6, 12, 17];
+  const ZCUT = [-14, -10, -6.6, -3.3, 0, 3.3, 6.6, 10, 14];
+  const ribs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    cofferMat,
+    XCUT.length + ZCUT.length
+  );
+  {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    let i = 0;
+    for (const x of XCUT) {
+      m.compose(new THREE.Vector3(x, ROOM.h + 0.11, 0), q, new THREE.Vector3(0.1, 0.22, ROOM.d));
+      ribs.setMatrixAt(i++, m);
+    }
+    for (const z of ZCUT) {
+      m.compose(new THREE.Vector3(0, ROOM.h + 0.11, z), q, new THREE.Vector3(ROOM.w, 0.22, 0.1));
+      ribs.setMatrixAt(i++, m);
+    }
+    ribs.instanceMatrix.needsUpdate = true;
+  }
+  scene.add(ribs);
 
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x0a1411, roughness: 0.75, metalness: 0.14 });
   for (let x = -12; x <= 12; x += 6) {
@@ -150,6 +247,42 @@ export function buildHall(scene) {
     crown.position.set(0, ROOM.h - 0.12, 0.12);
     g.add(crown);
 
+    // Gefelderte Täfelung: Rahmen mit Fase vor der Fläche, darunter eine
+    // schmale Schattenkante — erst die macht die Felder plastisch.
+    const bays = Math.max(2, Math.round(width / 2.8));
+    const bayW = width / bays;
+    const frames = [];
+    const shadowLines = [];
+    for (let i = 0; i < bays; i++) {
+      const cx = -width / 2 + bayW * (i + 0.5);
+      const pw = Math.min(bayW - 0.46, 1.9);
+      const ph = 0.66;
+      const cy = 0.62;
+      frames.push([cx, cy + ph / 2 + 0.05, pw + 0.14, 0.1, 0.035]);
+      frames.push([cx, cy - ph / 2 - 0.05, pw + 0.14, 0.1, 0.035]);
+      frames.push([cx - pw / 2 - 0.05, cy, 0.1, ph, 0.035]);
+      frames.push([cx + pw / 2 + 0.05, cy, 0.1, ph, 0.035]);
+      shadowLines.push([cx, cy + ph / 2 + 0.108, pw + 0.16, 0.022, 0.012]);
+      shadowLines.push([cx, cy - ph / 2 - 0.108, pw + 0.16, 0.022, 0.012]);
+    }
+    const fMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), frameMat, frames.length);
+    const sMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), shadowMat, shadowLines.length);
+    {
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      frames.forEach(([fx, fy, fw, fh, fd], i) => {
+        m.compose(new THREE.Vector3(fx, fy, 0.19), q, new THREE.Vector3(fw, fh, fd));
+        fMesh.setMatrixAt(i, m);
+      });
+      shadowLines.forEach(([sx, sy, sw, sh, sd], i) => {
+        m.compose(new THREE.Vector3(sx, sy, 0.196), q, new THREE.Vector3(sw, sh, sd));
+        sMesh.setMatrixAt(i, m);
+      });
+      fMesh.instanceMatrix.needsUpdate = true;
+      sMesh.instanceMatrix.needsUpdate = true;
+    }
+    g.add(fMesh, sMesh);
+
     // panelled pilasters
     const n = Math.max(2, Math.round(width / 4.2));
     for (let i = 0; i <= n; i++) {
@@ -165,6 +298,13 @@ export function buildHall(scene) {
       const foot = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.42), goldMat);
       foot.position.set(px, 0.32, 0.19);
       g.add(foot);
+      // angesetzte Patina an Sockel und Kapitell
+      const tarnish = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.035, 0.44), patinaMat);
+      tarnish.position.set(px, 0.27, 0.19);
+      g.add(tarnish);
+      const tarnishTop = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.03, 0.44), patinaMat);
+      tarnishTop.position.set(px, ROOM.h - 0.61, 0.19);
+      g.add(tarnishTop);
     }
     wallGroup.add(g);
   }
@@ -187,6 +327,7 @@ export function buildHall(scene) {
     clearcoat: 1,
     clearcoatRoughness: 0.05,
     depthWrite: false,
+    flatShading: true, // Facetten sollen brechen, nicht weichzeichnen
   });
   const chandelierPoints = [];
 
@@ -244,6 +385,23 @@ export function buildHall(scene) {
     }
     crystals.instanceMatrix.needsUpdate = true;
     g.add(crystals);
+
+    // geschliffene Tropfen zwischen den Octaedern: kleinere, spitzere Facetten
+    const dropGeo = new THREE.ConeGeometry(0.032, 0.13, 5);
+    const drops = new THREE.InstancedMesh(dropGeo, crystalMat, 34);
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + 0.4;
+      const r = 0.5 + (i % 3) * 0.26;
+      const y = -1.55 - (i % 5) * 0.16;
+      m.compose(
+        new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI),
+        new THREE.Vector3(1, 1, 1)
+      );
+      drops.setMatrixAt(i, m);
+    }
+    drops.instanceMatrix.needsUpdate = true;
+    g.add(drops);
 
     const light = new THREE.PointLight(0xffc98a, 9, 18, 2);
     light.position.y = -1.7;
@@ -313,10 +471,25 @@ export function buildHall(scene) {
   barRail.position.set(0, 1.36, -0.44);
   bar.add(barRail);
 
+  // Dunkle Rückwand hinter der Bar: die Tapete der Saalwand würde aus der Nähe blitzen.
+  const backPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(10.8, 3.5, 0.14),
+    new THREE.MeshStandardMaterial({
+      color: 0x0f1815,
+      roughness: 0.92,
+      metalness: 0.03,
+      envMapIntensity: 0.18,
+    })
+  );
+  backPanel.position.set(0, 2.3, -1.3);
+  backPanel.receiveShadow = true;
+  bar.add(backPanel);
+
   // back bar: mirror + shelves + bottles
   const mirror = new THREE.Mesh(
     new THREE.PlaneGeometry(9.6, 2.6),
-    new THREE.MeshStandardMaterial({ color: 0x93a49b, metalness: 1, roughness: 0.08, envMapIntensity: 1.4 })
+    // dunkles Rauchglas: ein voller Metallspiegel würde das Studio-Env grell zurückwerfen
+    new THREE.MeshStandardMaterial({ color: 0x111917, metalness: 0.55, roughness: 0.62, envMapIntensity: 0.12 })
   );
   mirror.position.set(0, 2.5, -1.42);
   bar.add(mirror);
@@ -325,8 +498,8 @@ export function buildHall(scene) {
   bar.add(mirrorFrame);
 
   const bottleMat = new THREE.MeshPhysicalMaterial({
-    color: 0x244a36, metalness: 0.15, roughness: 0.14, transparent: true, opacity: 0.92,
-    envMapIntensity: 1.5, clearcoat: 0.8, clearcoatRoughness: 0.1,
+    color: 0x1c3a2b, metalness: 0.1, roughness: 0.3, transparent: true, opacity: 0.94,
+    envMapIntensity: 0.45, clearcoat: 0.25, clearcoatRoughness: 0.28,
   });
   const bottleGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.34, 10);
   const neckGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.16, 8);
@@ -346,7 +519,7 @@ export function buildHall(scene) {
   bar.add(bottles, necks);
 
   for (let s = 0; s < 2; s++) {
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.05, 0.34), marbleMat);
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.05, 0.34), woodMat);
     shelf.position.set(0, 1.74 + s * 0.62, -1.2);
     bar.add(shelf);
   }
@@ -410,7 +583,7 @@ export function buildHall(scene) {
   );
   sign.position.set(0, 4.4, -ROOM.d / 2 + 0.24);
   scene.add(sign);
-  const signLight = new THREE.PointLight(0xffd9a0, 8, 6, 2);
+  const signLight = new THREE.PointLight(0xffd9a0, 2.2, 7.5, 2);
   signLight.position.set(0, 3.9, -12.6);
   scene.add(signLight);
 
@@ -435,6 +608,61 @@ export function buildHall(scene) {
   ), ropeMat);
   rope.castShadow = true;
   scene.add(rope);
+
+  /* --------------------------------------------- Kontaktschatten */
+  // Unter jedem Möbelstück eine weiche, schwarze Fläche: ohne sie schweben
+  // Tische im Saal, weil das Licht den Boden darunter kaum abdunkelt.
+  const AO_SPOTS = [
+    [0, 1.6, 5.4, 4.2],
+    [-6.1, 1.0, 4.6, 3.6],
+    [6.1, 1.0, 4.6, 3.6],
+    [9.6, -9.6, 2.3, 2.3],
+    [11.6, -9.6, 2.3, 2.3],
+    [13.6, -9.6, 2.3, 2.3],
+    [15.6, -9.6, 2.3, 2.3],
+    [-11.6, -9.4, 4.4, 4.4],
+    [-5.2, -6.4, 4.8, 3.4],
+    [0, -12.2, 9.4, 3.4],
+  ];
+  for (const [x, z, w, d] of AO_SPOTS) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aoMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.026, z);
+    scene.add(m);
+  }
+
+  /* ------------------------------------------------------- Staub im Licht */
+  const DUST = 260;
+  const dpos = new Float32Array(DUST * 3);
+  for (let i = 0; i < DUST; i++) {
+    dpos[i * 3] = (Math.random() - 0.5) * 30;
+    dpos[i * 3 + 1] = 0.5 + Math.random() * 5.6;
+    dpos[i * 3 + 2] = (Math.random() - 0.5) * 24;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+  const dust = new THREE.Points(
+    dustGeo,
+    new THREE.PointsMaterial({
+      map: dustTex,
+      color: 0xffe3b8,
+      size: 0.045,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    })
+  );
+  dust.frustumCulled = false;
+  const dustStart = performance.now();
+  dust.onBeforeRender = () => {
+    const t = (performance.now() - dustStart) * 0.00002;
+    dust.rotation.y = t;
+    dust.position.y = Math.sin(t * 7) * 0.06;
+  };
+  scene.add(dust);
 
   // Ein weiches Fülllicht, damit man im Laufmodus auch abseits der Tische etwas sieht.
   scene.add(new THREE.HemisphereLight(0x3a4b42, 0x0c0a07, 0.95));

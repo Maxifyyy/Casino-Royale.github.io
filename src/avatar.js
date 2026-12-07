@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skin as skinTex, fabric as fabricTex } from './tex.js';
 
 /* ------------------------------------------------------------------
    Die Spielfigur: ein Gast im Smoking, den man mit WASD durch den Saal
@@ -8,11 +9,42 @@ import * as THREE from 'three';
 
 const R = 0.3; // Körperradius für die Kollision
 
+const SUIT_TEX = fabricTex([2, 2], '#15171e');
+const SKIN_TEX = skinTex([1, 1], '#d7a883');
+
 const MAT = {
-  suit: new THREE.MeshStandardMaterial({ color: 0x15171e, roughness: 0.62, metalness: 0.14 }),
-  lapel: new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.55, metalness: 0.2 }),
+  suit: new THREE.MeshPhysicalMaterial({
+    map: SUIT_TEX.map,
+    normalMap: SUIT_TEX.normal,
+    roughnessMap: SUIT_TEX.rough,
+    color: 0x1b1f27,
+    roughness: 0.74,
+    metalness: 0.08,
+    sheen: 0.18,
+    sheenColor: new THREE.Color(0x2a3340),
+    sheenRoughness: 0.7,
+  }),
+  lapel: new THREE.MeshPhysicalMaterial({
+    map: SUIT_TEX.map,
+    normalMap: SUIT_TEX.normal,
+    color: 0x0b0d12,
+    roughness: 0.6,
+    metalness: 0.16,
+    sheen: 0.3,
+    sheenColor: new THREE.Color(0x1b2230),
+  }),
   shirt: new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.82 }),
-  skin: new THREE.MeshStandardMaterial({ color: 0xd7a883, roughness: 0.74 }),
+  skin: new THREE.MeshPhysicalMaterial({
+    map: SKIN_TEX.map,
+    normalMap: SKIN_TEX.normal,
+    roughnessMap: SKIN_TEX.rough,
+    roughness: 0.6,
+    metalness: 0,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.55,
+    sheen: 0.25,
+    sheenColor: new THREE.Color(0xffb894),
+  }),
   hair: new THREE.MeshStandardMaterial({ color: 0x241a15, roughness: 0.88 }),
   shoe: new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.35, metalness: 0.25 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a457, metalness: 1, roughness: 0.28 }),
@@ -189,39 +221,91 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   window.addEventListener('keydown', kd);
   window.addEventListener('keyup', ku);
 
+  const stickEl = document.getElementById('stick');
+  const knobEl = document.getElementById('stick-knob');
+  const STICK_R = 58;
+  let stickId = null;
+  let stickOrigin = { x: 0, y: 0 };
+  let camDist = 3.5;
+  let yawTarget = yaw;
+  let pitchTarget = pitch;
+  let pinch = null;
+
+  function applyLook(dx, dy) {
+    yawTarget -= dx * 0.0034;
+    pitchTarget = Math.min(0.85, Math.max(-0.32, pitchTarget + dy * 0.0026));
+  }
+
   function lookBy(dx, dy) {
-    yaw -= dx * 0.0032;
-    pitch = Math.min(0.85, Math.max(-0.32, pitch + dy * 0.0026));
+    applyLook(dx, dy);
+    yaw = yawTarget;
+    pitch = pitchTarget;
+  }
+
+  function showStick(on, x = 0, y = 0) {
+    if (!stickEl) return;
+    stickEl.classList.toggle('hidden', !on);
+    stickEl.classList.toggle('on', on);
+    if (on) stickEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    if (knobEl) knobEl.style.transform = '';
   }
 
   function onPointerDown(e) {
     if (!enabled) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, role: e.clientX < innerWidth * 0.45 ? 'move' : 'look', ox: e.clientX, oy: e.clientY });
+    // Linke Hälfte: virtueller Joystick mit dynamischem Ursprung
+    if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5 && stickId === null) {
+      stickId = e.pointerId;
+      stickOrigin = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, { role: 'move' });
+      showStick(true, e.clientX, e.clientY);
+      return;
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, role: 'look' });
   }
+
   function onPointerMove(e) {
     if (!enabled) return;
+    if (e.pointerId === stickId) {
+      const dx = e.clientX - stickOrigin.x;
+      const dy = e.clientY - stickOrigin.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const k = len > STICK_R ? STICK_R / len : 1;
+      const kx = dx * k;
+      const ky = dy * k;
+      touchMove.x = kx / STICK_R;
+      touchMove.y = ky / STICK_R;
+      if (knobEl) knobEl.style.transform = `translate(${kx}px, ${ky}px)`;
+      return;
+    }
     const p = pointers.get(e.pointerId);
-    if (!p) return;
-    if (p.role === 'look') {
-      lookBy(e.clientX - p.x, e.clientY - p.y);
+    if (!p || p.role !== 'look') return;
+    const lookers = [...pointers.entries()].filter(([, q]) => q.role === 'look');
+    if (lookers.length >= 2) {
+      // Zwei Finger: Abstand ändert den Kameraabstand (Zoom)
+      const other = lookers.find(([id]) => id !== e.pointerId);
+      if (other) {
+        const d = Math.hypot(e.clientX - other[1].x, e.clientY - other[1].y);
+        if (pinch !== null) camDist = Math.min(5.4, Math.max(2.3, camDist - (d - pinch) * 0.012));
+        pinch = d;
+      }
       p.x = e.clientX;
       p.y = e.clientY;
-    } else {
-      const dx = (e.clientX - p.ox) / 70;
-      const dy = (e.clientY - p.oy) / 70;
-      const len = Math.hypot(dx, dy);
-      const k = len > 1 ? 1 / len : 1;
-      touchMove.x = dx * k;
-      touchMove.y = dy * k;
+      return;
     }
+    applyLook(e.clientX - p.x, e.clientY - p.y);
+    p.x = e.clientX;
+    p.y = e.clientY;
   }
+
   function onPointerUp(e) {
-    const p = pointers.get(e.pointerId);
-    if (p && p.role === 'move') {
+    if (e.pointerId === stickId) {
+      stickId = null;
       touchMove.x = 0;
       touchMove.y = 0;
+      showStick(false);
     }
     pointers.delete(e.pointerId);
+    if (![...pointers.values()].some((q) => q.role === 'look')) pinch = null;
   }
   host.addEventListener('pointerdown', onPointerDown);
   host.addEventListener('pointermove', onPointerMove);
@@ -237,6 +321,11 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
 
   function update(dt, now) {
     if (!enabled) return;
+
+    // weiche Kameranachführung, damit Gesten flüssig wirken
+    const lerp = Math.min(1, dt * 16);
+    yaw += (yawTarget - yaw) * lerp;
+    pitch += (pitchTarget - pitch) * lerp;
 
     const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     const s = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
@@ -291,7 +380,7 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     torso.scale.y = 1 + Math.sin(now * 1.7) * 0.008;
 
     // Kamera
-    const dist = 3.5;
+    const dist = camDist;
     const horiz = Math.cos(pitch) * dist;
     const cx = pos.x - Math.sin(yaw) * horiz;
     const cz = pos.z - Math.cos(yaw) * horiz;
@@ -331,6 +420,9 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       // Blick zur Saalmitte
       yaw = Math.atan2(-pos.x, -pos.z + 0.001);
       pitch = 0.14;
+      yawTarget = yaw;
+      pitchTarget = pitch;
+      camDist = 3.5;
       speed = 0;
     },
     disable() {
@@ -338,6 +430,8 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       group.visible = false;
       keys.clear();
       pointers.clear();
+      stickId = null;
+      showStick(false);
       touchMove = { x: 0, y: 0 };
     },
     lookBy,

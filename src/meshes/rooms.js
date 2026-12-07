@@ -55,26 +55,66 @@ export function buildRooms(scene) {
   });
   const darkWood = new THREE.MeshStandardMaterial({ color: 0x2a1710, roughness: 0.4, metalness: 0.05 });
   const plaster = new THREE.MeshStandardMaterial({ color: 0x121a17, roughness: 0.95 });
+  // Chrom: fast spiegelnd, damit die Armaturen klare Kantenreflexe bekommen.
   const chrome = new THREE.MeshStandardMaterial({
-    color: 0xcfd6d2,
+    color: 0xdfe6e2,
+    metalness: 1,
+    roughness: 0.07,
+    envMapIntensity: 1.9,
+  });
+  const porcelain = new THREE.MeshPhysicalMaterial({
+    color: 0xf1f2ee,
+    roughness: 0.08,
+    metalness: 0.02,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.05,
+  });
+  // Spiegel: minimal rau, damit die Reflektion leicht verschwimmt wie echtes Silber.
+  const mirrorGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xa8bab4,
     metalness: 1,
     roughness: 0.16,
-    envMapIntensity: 1.3,
+    envMapIntensity: 1.7,
+    clearcoat: 1,
+    clearcoatRoughness: 0.1,
   });
-  const porcelain = new THREE.MeshStandardMaterial({
-    color: 0xf1f2ee,
-    roughness: 0.14,
-    metalness: 0.02,
-    envMapIntensity: 0.9,
+  // Lackiertes Holz für Kabinentüren: Klarlack statt matter Fläche.
+  const lacquer = new THREE.MeshPhysicalMaterial({
+    map: woodTex.map,
+    normalMap: woodTex.normal,
+    roughnessMap: woodTex.rough,
+    color: 0x6a4326,
+    roughness: 0.24,
+    metalness: 0.04,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.1,
   });
-  const mirrorGlass = new THREE.MeshStandardMaterial({
-    color: 0x9fb2ac,
-    metalness: 1,
-    roughness: 0.05,
-    envMapIntensity: 1.6,
+  const parquetTex = wood([4, 4], true);
+  const parquet = new THREE.MeshStandardMaterial({
+    map: parquetTex.map,
+    normalMap: parquetTex.normal,
+    roughnessMap: parquetTex.rough,
+    color: 0x8a5c38,
+    roughness: 0.28,
+    metalness: 0.05,
+    envMapIntensity: 1.1,
   });
   const velvet = new THREE.MeshStandardMaterial({ color: 0x4a0f18, roughness: 0.94, metalness: 0.01 });
-  const velvetWall = new THREE.MeshStandardMaterial({ color: 0x2e0a12, roughness: 0.9, metalness: 0.02 });
+  // Samttapete: Sheen lässt den Flor an den Kanten aufleuchten, die
+  // Damast-Normalenkarte gibt ihm Struktur.
+  const velvetWall = new THREE.MeshPhysicalMaterial({
+    color: 0x330c14,
+    normalMap: silkTex.normal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.88,
+    metalness: 0.02,
+    sheen: 1,
+    sheenColor: new THREE.Color(0x8a2b34),
+    sheenRoughness: 0.62,
+    envMapIntensity: 0.5,
+  });
 
   /** Encaustic-ish tiles for the washrooms. */
   function tileMat(base, joint, n, rep, veins) {
@@ -112,11 +152,38 @@ export function buildRooms(scene) {
       }
     }
     grain(c, S, S, 7);
-    return new THREE.MeshStandardMaterial({
+
+    // Fugen als Höhenkarte: dieselbe Rasterteilung, nur als dunkle Linien.
+    const G = 256;
+    const gcv = canvas(G, G);
+    const gc = gcv.getContext('2d');
+    gc.fillStyle = '#ffffff';
+    gc.fillRect(0, 0, G, G);
+    gc.strokeStyle = '#141414';
+    gc.lineWidth = 3;
+    const gcell = G / n;
+    for (let i = 0; i <= n; i++) {
+      gc.beginPath();
+      gc.moveTo(i * gcell, 0);
+      gc.lineTo(i * gcell, G);
+      gc.stroke();
+      gc.beginPath();
+      gc.moveTo(0, i * gcell);
+      gc.lineTo(G, i * gcell);
+      gc.stroke();
+    }
+    const grout = tex(gcv, { srgb: false, repeat: rep });
+
+    // Glasierte Fliesen: Klarlack, enge Reflektion, Fugen als Bump.
+    return new THREE.MeshPhysicalMaterial({
       map: tex(cv, { repeat: rep }),
-      roughness: 0.26,
-      metalness: 0.04,
-      envMapIntensity: 0.55,
+      bumpMap: grout,
+      bumpScale: 0.25,
+      roughness: 0.16,
+      metalness: 0.03,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 0.9,
     });
   }
 
@@ -318,7 +385,7 @@ export function buildRooms(scene) {
     box(0.05, 2.2, 1.56, darkWood, sx0 + 0.03, 1.1, 10.72);
     // front post + open door
     box(0.06, 2.2, 0.06, chrome, sx1 - 0.06, 1.1, 9.96);
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.1, 0.04), darkWood);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.1, 0.04), lacquer);
     d.position.set(cx + 0.32, 1.05, 9.96);
     d.rotation.y = -1.35;
     root.add(d);
@@ -383,7 +450,7 @@ export function buildRooms(scene) {
     const sx0 = HX0 + i * (HX1 - HX0) / 2;
     const sx1 = HX0 + (i + 1) * (HX1 - HX0) / 2;
     const cx = (sx0 + sx1) / 2;
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.1, 0.04), darkWood);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.1, 0.04), lacquer);
     d.position.set(cx - 0.3, 1.05, 9.96);
     d.rotation.y = 1.35;
     root.add(d);
@@ -427,7 +494,7 @@ export function buildRooms(scene) {
   const icx = (IX0 + IX1) / 2;
   const icz = (IZ0 + IZ1) / 2;
 
-  floorPanel(IX0, IX1, IZ0, IZ1, velvet);
+  floorPanel(IX0, IX1, IZ0, IZ1, parquet);
   lining(IZ1 - IZ0, CEIL, velvetWall, IX0 + 0.01, CEIL / 2, icz, Math.PI / 2);
   lining(IZ1 - IZ0, CEIL, velvetWall, IX1 - 0.01, CEIL / 2, icz, -Math.PI / 2);
   lining(IX1 - IX0, CEIL, velvetWall, icx, CEIL / 2, IZ1 - 0.01, Math.PI);
@@ -461,6 +528,11 @@ export function buildRooms(scene) {
   dial.rotation.x = Math.PI / 2;
   dial.position.set(-14.0, 0.62, IZ1 - 0.47);
   root.add(dial);
+  // gravierte Messingplakette auf der Safetür
+  const safePlate = textPlate('Privé', { w: 0.36, h: 0.1, size: 46, color: '#e6c98a', bg: '#1a211d' });
+  safePlate.position.set(-14.0, 0.94, IZ1 - 0.472);
+  safePlate.rotation.y = Math.PI;
+  root.add(safePlate);
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 8, 20), brassMat);
   handle.position.set(-13.78, 0.62, IZ1 - 0.47);
   root.add(handle);

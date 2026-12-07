@@ -62,20 +62,24 @@ export function normalFrom(cv, strength = 2.0) {
   const w = cv.width;
   const h = cv.height;
   const src = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  // Luminanz einmal vorberechnen: vermeidet Millionen Funktionsaufrufe.
+  const L = new Float32Array(w * h);
+  for (let i = 0, p = 0; i < src.length; i += 4, p++) {
+    L[p] = (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255;
+  }
   const out = canvas(w, h);
   const ctx = out.getContext('2d');
   const img = ctx.createImageData(w, h);
   const d = img.data;
-  const lum = (x, y) => {
-    x = (x + w) % w;
-    y = (y + h) % h;
-    const i = (y * w + x) * 4;
-    return (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255;
-  };
   for (let y = 0; y < h; y++) {
+    const yUp = ((y - 1 + h) % h) * w;
+    const yDn = ((y + 1) % h) * w;
+    const row = y * w;
     for (let x = 0; x < w; x++) {
-      const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
-      const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+      const xL = (x - 1 + w) % w;
+      const xR = (x + 1) % w;
+      const dx = (L[row + xR] - L[row + xL]) * strength;
+      const dy = (L[yDn + x] - L[yUp + x]) * strength;
       let nx = -dx, ny = -dy, nz = 1;
       const len = Math.hypot(nx, ny, nz);
       nx /= len; ny /= len; nz /= len;
@@ -90,45 +94,201 @@ export function normalFrom(cv, strength = 2.0) {
   return out;
 }
 
+/* ------------------------------------------------------------------
+   Ab hier: PBR-Oberflächen. Jede Funktion liefert Albedo, Normal und
+   Rauheit aus derselben Höhenkarte, damit Muster und Relief zueinander
+   passen. Teppich, Holz und Filz geben zusätzlich eine Höhenkarte für
+   Displacement zurück.
+------------------------------------------------------------------- */
+
 const cache = new Map();
 const memo = (key, fn) => {
   if (!cache.has(key)) cache.set(key, fn());
   return cache.get(key);
 };
 
-/* ---------------------------------------------------------------- felt */
-export function felt(repeat = [4, 4], color = '#0b4433') {
-  return memo('felt' + repeat + color, () => {
-    const S = 512;
-    const cv = canvas(S, S);
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, S, S);
-    ctx.globalAlpha = 0.16;
-    for (let i = 0; i < S; i += 3) {
-      ctx.strokeStyle = i % 6 === 0 ? '#0a3325' : '#146b4f';
-      ctx.beginPath();
-      ctx.moveTo(i + 0.5, 0);
-      ctx.lineTo(i + 0.5, S);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, i + 0.5);
-      ctx.lineTo(S, i + 0.5);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    mottle(ctx, S, S, 26, '#04241b', 0.3, 90);
-    mottle(ctx, S, S, 14, '#1d7a58', 0.16, 70);
-    grain(ctx, S, S, 26);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 0.9), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.86, 0.98), { repeat, srgb: false }),
-    };
-  });
+/* Auf Tablets wird die Auflösung reduziert, damit der Start schnell bleibt. */
+const COARSE =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(pointer: coarse)').matches
+    : false;
+const QUALITY = COARSE ? 0.55 : 1;
+const SZ = (n) => Math.max(96, Math.round((n * QUALITY) / 8) * 8);
+
+/* ------------------------------------------------------------ Rauschen */
+
+/** Deterministischer Zufall, damit die Texturen bei jedem Start gleich aussehen. */
+function prng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a += 0x6d2b79f5;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-/** Convert luminance into a roughness map between two values. */
+/** Kachelbares Wertrauschen. */
+function vnoise(w, h, freq, seed) {
+  const r = prng(seed);
+  const g = new Float32Array(freq * freq);
+  for (let i = 0; i < g.length; i++) g[i] = r();
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const fy = (y / h) * freq;
+    const y0 = Math.floor(fy);
+    const ty = fy - y0;
+    const sy = ty * ty * (3 - 2 * ty);
+    const ya = (y0 % freq) * freq;
+    const yb = ((y0 + 1) % freq) * freq;
+    for (let x = 0; x < w; x++) {
+      const fx = (x / w) * freq;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      const sx = tx * tx * (3 - 2 * tx);
+      const xa = x0 % freq;
+      const xb = (x0 + 1) % freq;
+      const a = g[ya + xa] + (g[ya + xb] - g[ya + xa]) * sx;
+      const b = g[yb + xa] + (g[yb + xb] - g[yb + xa]) * sx;
+      out[y * w + x] = a + (b - a) * sy;
+    }
+  }
+  return out;
+}
+
+/** Mehrere Oktaven, normiert auf 0..1. */
+function fbm(w, h, freq, oct, seed, gain = 0.5) {
+  const out = new Float32Array(w * h);
+  let amp = 1;
+  let total = 0;
+  let f = Math.max(2, Math.round(freq));
+  for (let o = 0; o < oct; o++) {
+    const n = vnoise(w, h, Math.min(f, Math.max(2, Math.round(w / 2))), seed + o * 137);
+    for (let i = 0; i < out.length; i++) out[i] += n[i] * amp;
+    total += amp;
+    amp *= gain;
+    f *= 2;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
+/** Float-Feld als Graustufenbild, optional mit Kontrastkurve. */
+function fieldCanvas(values, w, h, { lo = 0, hi = 255, curve = 1 } = {}) {
+  const cv = canvas(w, h);
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  for (let i = 0; i < values.length; i++) {
+    let v = Math.pow(Math.min(1, Math.max(0, values[i])), curve);
+    v = lo + (hi - lo) * v;
+    const o = i * 4;
+    d[o] = d[o + 1] = d[o + 2] = v;
+    d[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+/** Höhenkarte aus dem Albedo ableiten (Muster wird zum Relief). */
+function heightFrom(cv, { blur = 0, invert = false } = {}) {
+  const w = cv.width;
+  const h = cv.height;
+  const out = canvas(w, h);
+  const ctx = out.getContext('2d');
+  if (blur) ctx.filter = `blur(${blur}px)`;
+  ctx.drawImage(cv, 0, 0);
+  ctx.filter = 'none';
+  if (invert) {
+    ctx.globalCompositeOperation = 'difference';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  return out;
+}
+
+/** Feine Linien in die Höhenkarte malen — Fasern, Poren, Kratzer. */
+function drawFibers(cv, { count = 900, len = 14, width = 1, light = 0.1, dark = 0.1, angle = null, seed = 7 } = {}) {
+  const w = cv.width;
+  const h = cv.height;
+  const ctx = cv.getContext('2d');
+  const r = prng(seed);
+  for (let i = 0; i < count; i++) {
+    const x = r() * w;
+    const y = r() * h;
+    const a = angle === null ? r() * Math.PI * 2 : angle + (r() - 0.5) * 0.35;
+    const l = len * (0.4 + r() * 1.4);
+    ctx.strokeStyle = r() > 0.5 ? `rgba(255,255,255,${light * r()})` : `rgba(0,0,0,${dark * r()})`;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    ctx.stroke();
+  }
+}
+
+/** Albedo einfärben, ohne die Zeichnung zu verlieren. */
+function tint(cv, color, alpha = 0.55) {
+  const w = cv.width;
+  const h = cv.height;
+  const out = canvas(w, h);
+  const ctx = out.getContext('2d');
+  ctx.drawImage(cv, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = 'color';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  return out;
+}
+
+/** Rauheit aus der Höhenkarte: hell = rau (Fasern, Poren), dunkel = glatt. */
+function roughFromHeight(cv, lo, hi, curve = 1) {
+  const w = cv.width;
+  const h = cv.height;
+  const src = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = canvas(w, h);
+  const ctx = out.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = Math.pow((src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) / 255, curve);
+    const v = Math.round((lo + (hi - lo) * l) * 255);
+    d[i] = d[i + 1] = d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+/** Verkleinerte Kopie für Normalen und Rauheit (halbe Kante reicht völlig). */
+function downscale(cv, max = 512) {
+  const w = Math.min(max, cv.width);
+  if (w === cv.width) return cv;
+  const out = canvas(w, w);
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(cv, 0, 0, w, w);
+  return out;
+}
+
+/** Packt Albedo + Relief + Rauheit (+ optional Höhe) in Texturen. */
+function pack(albedo, height, { repeat, nStr = 1.2, rLo = 0.4, rHi = 0.9, rCurve = 1, displacement = false, aniso = 8 } = {}) {
+  const lo = downscale(height, 512);
+  const maps = {
+    map: tex(albedo, { repeat, aniso }),
+    normal: tex(normalFrom(lo, nStr), { repeat, srgb: false, aniso }),
+    rough: tex(roughFromHeight(lo, rLo, rHi, rCurve), { repeat, srgb: false, aniso }),
+  };
+  if (displacement) maps.height = tex(height, { repeat, srgb: false, aniso });
+  return maps;
+}
+
+/** Alte Schnittstelle: Helligkeit → Rauheit zwischen zwei Werten. */
 export function roughFrom(cv, lo, hi) {
   const w = cv.width, h = cv.height;
   const src = cv.getContext('2d').getImageData(0, 0, w, h).data;
@@ -146,237 +306,661 @@ export function roughFrom(cv, lo, hi) {
   return out;
 }
 
-/* --------------------------------------------------------------- carpet */
-export function carpet(repeat = [7, 7]) {
-  return memo('carpet' + repeat, () => {
-    const S = 640;
-    const cv = canvas(S, S);
-    const ctx = cv.getContext('2d');
-    const g = ctx.createLinearGradient(0, 0, S, S);
-    g.addColorStop(0, '#3a1116');
-    g.addColorStop(0.5, '#4a161a');
-    g.addColorStop(1, '#2c0c11');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, S, S);
+/* ---------------------------------------------------------------- Filz */
+export function felt(repeat = [4, 4], color = '#0b4433') {
+  return memo('felt' + repeat + color, () => {
+    const S = SZ(640);
+    const base = fbm(S, S, 5, 5, 91);
+    const hgt = fieldCanvas(base, S, S, { lo: 132, hi: 210, curve: 1.15 });
 
-    // damask medallions on a diamond lattice
-    const step = S / 2;
-    ctx.strokeStyle = 'rgba(185, 142, 70, 0.5)';
-    ctx.fillStyle = 'rgba(150, 108, 52, 0.22)';
-    for (let y = -step; y <= S + step; y += step) {
-      for (let x = -step; x <= S + step; x += step) {
-        const ox = x + (Math.round(y / step) % 2) * (step / 2);
-        ctx.save();
-        ctx.translate(ox, y);
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        for (let k = 0; k < 4; k++) {
-          const a = (k * Math.PI) / 2;
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(Math.cos(a + 0.5) * 46, Math.sin(a + 0.5) * 46, Math.cos(a) * 62, Math.sin(a) * 62);
-          ctx.quadraticCurveTo(Math.cos(a - 0.5) * 46, Math.sin(a - 0.5) * 46, 0, 0);
-        }
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, 15, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(110, 78, 40, 0.65)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 30, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+    // Flor: dichte, kurze Fasern in Vorzugsrichtung
+    drawFibers(hgt, { count: S * 5, len: S * 0.03, width: 1, light: 0.3, dark: 0.16, seed: 3 });
+    drawFibers(hgt, { count: S * 3, len: S * 0.05, width: 1, light: 0.22, dark: 0.12, seed: 8, angle: Math.PI / 2 });
+    // Walkmuster: breite, weiche Bahnen
+    const wctx = hgt.getContext('2d');
+    wctx.globalAlpha = 0.1;
+    for (let i = 0; i < 26; i++) {
+      const y = Math.random() * S;
+      wctx.strokeStyle = i % 2 ? '#ffffff' : '#000000';
+      wctx.lineWidth = S * (0.008 + Math.random() * 0.02);
+      wctx.beginPath();
+      wctx.moveTo(0, y);
+      wctx.bezierCurveTo(S * 0.3, y + 8, S * 0.6, y - 10, S, y + 3);
+      wctx.stroke();
     }
-    // border ribbons
-    ctx.strokeStyle = 'rgba(196, 152, 76, 0.28)';
-    ctx.lineWidth = 1.6;
-    for (let i = 0; i < 5; i++) {
-      ctx.beginPath();
-      ctx.moveTo(0, (i * S) / 5 + 0.5);
-      ctx.lineTo(S, (i * S) / 5 + 0.5);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo((i * S) / 5 + 0.5, 0);
-      ctx.lineTo((i * S) / 5 + 0.5, S);
-      ctx.stroke();
-    }
-    grain(ctx, S, S, 30);
-    mottle(ctx, S, S, 24, '#1a0609', 0.35, 120);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 2.4), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.92, 1.0), { repeat, srgb: false }),
-    };
+    wctx.globalAlpha = 1;
+
+    const albedo = tint(hgt, color, 0.82);
+    const actx = albedo.getContext('2d');
+    actx.globalAlpha = 0.22;
+    mottle(actx, S, S, 24, '#000000', 0.3, S * 0.22);
+    mottle(actx, S, S, 12, '#ffffff', 0.14, S * 0.16);
+    actx.globalAlpha = 1;
+    grain(actx, S, S, 12);
+
+    return pack(albedo, hgt, {
+      repeat,
+      nStr: 1.15,
+      rLo: 0.82,
+      rHi: 0.98,
+      displacement: true,
+      aniso: 16,
+    });
   });
 }
 
-/* ----------------------------------------------------------------- wood */
-export function wood(repeat = [1, 1], dark = false) {
-  return memo('wood' + repeat + dark, () => {
-    const S = 512;
-    const cv = canvas(S, S);
-    const ctx = cv.getContext('2d');
-    const base = dark ? ['#3a1f0e', '#251207'] : ['#7a4a22', '#4a2a12'];
+/* -------------------------------------------------------------- Teppich */
+function carpetMotifs(ctx, S) {
+  const step = S / 2;
+  ctx.lineCap = 'round';
+  for (let y = -step; y <= S + step; y += step) {
+    for (let x = -step; x <= S + step; x += step) {
+      const ox = x + (Math.round(y / step) % 2) * (step / 2);
+      ctx.save();
+      ctx.translate(ox, y);
+      // grosses Medaillon
+      ctx.strokeStyle = 'rgba(196, 156, 88, 0.55)';
+      ctx.lineWidth = S * 0.004;
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(Math.cos(a + 0.5) * S * 0.085, Math.sin(a + 0.5) * S * 0.085, Math.cos(a) * S * 0.115, Math.sin(a) * S * 0.115);
+        ctx.quadraticCurveTo(Math.cos(a - 0.5) * S * 0.085, Math.sin(a - 0.5) * S * 0.085, 0, 0);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(168, 120, 58, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, S * 0.028, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(214, 176, 104, 0.4)';
+      ctx.lineWidth = S * 0.0022;
+      ctx.beginPath();
+      ctx.arc(0, 0, S * 0.056, 0, Math.PI * 2);
+      ctx.stroke();
+      // kleine Blüten zwischen den Medaillons
+      ctx.fillStyle = 'rgba(148, 100, 48, 0.3)';
+      for (let b = 0; b < 4; b++) {
+        const a = Math.PI / 4 + (b * Math.PI) / 2;
+        const bx = Math.cos(a) * S * 0.16;
+        const by = Math.sin(a) * S * 0.16;
+        ctx.beginPath();
+        for (let p = 0; p < 6; p++) {
+          const pa = (p / 6) * Math.PI * 2;
+          ctx.ellipse(bx + Math.cos(pa) * S * 0.014, by + Math.sin(pa) * S * 0.014, S * 0.012, S * 0.006, pa, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+}
+
+export function carpet(repeat = [7, 7]) {
+  return memo('carpet' + repeat, () => {
+    const S = SZ(1024);
+    const albedo = canvas(S, S);
+    const ctx = albedo.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, S, S);
-    g.addColorStop(0, base[0]);
-    g.addColorStop(0.55, base[1]);
-    g.addColorStop(1, base[0]);
+    g.addColorStop(0, '#3d1217');
+    g.addColorStop(0.45, '#4c171b');
+    g.addColorStop(1, '#2b0b10');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
 
-    // grain: wavering longitudinal fibres
-    for (let i = 0; i < 340; i++) {
-      const x = Math.random() * S;
-      const w = 0.6 + Math.random() * 2.6;
-      const amp = 2 + Math.random() * 9;
-      ctx.strokeStyle = Math.random() > 0.5
-        ? `rgba(0,0,0,${0.05 + Math.random() * 0.16})`
-        : `rgba(255,210,150,${0.03 + Math.random() * 0.09})`;
+    carpetMotifs(ctx, S);
+
+    // Webstruktur: Knotenpunkte als Rauschkachel (schneller als 250k Einzelrechtecke)
+    const KS = Math.round(S / 2);
+    const knot = canvas(KS, KS);
+    const kctx = knot.getContext('2d');
+    const kimg = kctx.createImageData(KS, KS);
+    const kd = kimg.data;
+    const kr = prng(41);
+    for (let i = 0; i < kd.length; i += 4) {
+      const v = kr();
+      const a = (v > 0.5 ? 0.09 : 0.12) * 255;
+      kd[i] = v > 0.5 ? 255 : 0;
+      kd[i + 1] = v > 0.5 ? 220 : 0;
+      kd[i + 2] = v > 0.5 ? 180 : 0;
+      kd[i + 3] = a;
+    }
+    kctx.putImageData(kimg, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.drawImage(knot, 0, 0, S, S);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = true;
+    // Abnutzung und Laufstrassen
+    ctx.globalCompositeOperation = 'overlay';
+    mottle(ctx, S, S, 26, '#000000', 0.3, S * 0.16);
+    mottle(ctx, S, S, 14, '#8a6a3a', 0.12, S * 0.24);
+    ctx.globalCompositeOperation = 'source-over';
+    grain(ctx, S, S, 10);
+
+    const hgt = heightFrom(albedo, { blur: 0.6 });
+    const hctx = hgt.getContext('2d');
+    // Florhöhe unregelmässig, Knoten leicht erhaben
+    const pile = fbm(S, S, 12, 4, 77);
+    hctx.globalCompositeOperation = 'overlay';
+    hctx.globalAlpha = 0.55;
+    hctx.drawImage(fieldCanvas(pile, S, S, { lo: 90, hi: 200 }), 0, 0);
+    hctx.globalAlpha = 1;
+    hctx.globalCompositeOperation = 'source-over';
+    drawFibers(hgt, { count: S * 2, len: 6, width: 1, light: 0.14, dark: 0.12, seed: 12 });
+
+    return pack(albedo, hgt, {
+      repeat,
+      nStr: 2.6,
+      rLo: 0.9,
+      rHi: 1.0,
+      displacement: true,
+      aniso: 16,
+    });
+  });
+}
+
+/* ----------------------------------------------------------------- Holz */
+export function wood(repeat = [1, 1], dark = false) {
+  return memo('wood' + repeat + dark, () => {
+    const S = SZ(1024);
+    const cv = canvas(S, S);
+    const ctx = cv.getContext('2d');
+    const base = dark ? ['#40230f', '#241206', '#512c14'] : ['#82502a', '#452611', '#9a6533'];
+    const g = ctx.createLinearGradient(0, 0, S, S);
+    g.addColorStop(0, base[0]);
+    g.addColorStop(0.5, base[1]);
+    g.addColorStop(1, base[2]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+
+    const r = prng(dark ? 5 : 6);
+
+    // Jahresringe: gestauchte Ellipsen mit wanderndem Zentrum
+    const cx = S * (0.2 + r() * 0.6);
+    const cy = S * (0.2 + r() * 0.6);
+    for (let i = 0; i < 90; i++) {
+      const rad = (i / 90) * S * 1.5;
+      ctx.strokeStyle = i % 2
+        ? `rgba(0,0,0,${0.02 + r() * 0.045})`
+        : `rgba(255,214,150,${0.012 + r() * 0.03})`;
+      ctx.lineWidth = S * (0.0016 + r() * 0.0035);
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.sin(i * 0.3) * S * 0.04, cy, rad, rad * 0.55, 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Langfaserige Maserung
+    for (let i = 0; i < 420; i++) {
+      const x = r() * S;
+      const w = S * (0.0006 + r() * 0.0026);
+      const amp = S * (0.004 + r() * 0.014);
+      ctx.strokeStyle = r() > 0.5 ? `rgba(0,0,0,${0.04 + r() * 0.14})` : `rgba(255,214,160,${0.02 + r() * 0.07})`;
       ctx.lineWidth = w;
       ctx.beginPath();
-      for (let y = 0; y <= S; y += 16) {
-        const px = x + Math.sin((y / S) * Math.PI * 2 + i) * amp;
+      for (let y = 0; y <= S; y += S / 48) {
+        const px = x + Math.sin((y / S) * Math.PI * 2 + i * 0.7) * amp;
         if (y === 0) ctx.moveTo(px, y);
         else ctx.lineTo(px, y);
       }
       ctx.stroke();
     }
-    // knots
-    for (let i = 0; i < 3; i++) {
-      const x = Math.random() * S, y = Math.random() * S;
-      for (let r = 2; r < 26; r += 3) {
-        ctx.strokeStyle = `rgba(0,0,0,${0.11 - r * 0.002})`;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(x, y, r, r * 0.55, 0.6, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+
+    // Poren: kurze dunkle Striche in Faserrichtung
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      const l = S * (0.002 + r() * 0.012);
+      ctx.strokeStyle = `rgba(0,0,0,${0.06 + r() * 0.18})`;
+      ctx.lineWidth = S * 0.0012;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + l * 0.2, y + l);
+      ctx.stroke();
     }
-    grain(ctx, S, S, 14);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 1.5), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.24, 0.52), { repeat, srgb: false }),
-    };
+
+    // Risse
+    for (let i = 0; i < 5; i++) {
+      let x = r() * S;
+      let y = r() * S;
+      ctx.strokeStyle = `rgba(0,0,0,${0.18 + r() * 0.22})`;
+      ctx.lineWidth = S * 0.0016;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 24; k++) {
+        x += (r() - 0.5) * S * 0.03;
+        y += S * 0.012;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Lackglanz: unregelmässige Politur
+    ctx.globalCompositeOperation = 'overlay';
+    mottle(ctx, S, S, 18, '#ffffff', 0.1, S * 0.2);
+    mottle(ctx, S, S, 10, '#000000', 0.14, S * 0.24);
+    ctx.globalCompositeOperation = 'source-over';
+    grain(ctx, S, S, 6);
+
+    const hgt = heightFrom(cv, { blur: 0.4 });
+    drawFibers(hgt, { count: 2600, len: S * 0.014, width: 1, light: 0.12, dark: 0.2, seed: 21, angle: Math.PI / 2 });
+
+    return pack(cv, hgt, {
+      repeat,
+      nStr: 1.7,
+      rLo: 0.22,
+      rHi: 0.55,
+      rCurve: 1.4,
+      displacement: true,
+      aniso: 16,
+    });
   });
 }
 
-/* --------------------------------------------------------------- marble */
+/* --------------------------------------------------------------- Marmor */
 export function marble(repeat = [1, 1]) {
   return memo('marble' + repeat, () => {
-    const S = 512;
+    const S = SZ(1024);
     const cv = canvas(S, S);
     const ctx = cv.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, S, S);
-    g.addColorStop(0, '#efe9dc');
-    g.addColorStop(0.5, '#d9d2c2');
-    g.addColorStop(1, '#f2ecdf');
+    g.addColorStop(0, '#f3efe5');
+    g.addColorStop(0.45, '#ded7c7');
+    g.addColorStop(0.75, '#f6f1e6');
+    g.addColorStop(1, '#d8d0bf');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
 
+    const r = prng(13);
     ctx.lineCap = 'round';
-    for (let i = 0; i < 44; i++) {
-      ctx.strokeStyle = `rgba(${40 + Math.random() * 50},${38 + Math.random() * 40},${34 + Math.random() * 40},${0.1 + Math.random() * 0.3})`;
-      ctx.lineWidth = 0.5 + Math.random() * 3.4;
+
+    // feine Adern
+    for (let i = 0; i < 90; i++) {
+      const dark = r() > 0.28;
+      ctx.strokeStyle = dark
+        ? `rgba(${46 + r() * 40},${44 + r() * 36},${40 + r() * 34},${0.06 + r() * 0.26})`
+        : `rgba(255,255,255,${0.1 + r() * 0.3})`;
+      ctx.lineWidth = S * (0.0006 + r() * 0.0042);
       ctx.beginPath();
-      let x = Math.random() * S, y = -20;
+      let x = r() * S;
+      let y = -S * 0.05;
       ctx.moveTo(x, y);
-      while (y < S + 20) {
-        x += (Math.random() - 0.5) * 50;
-        y += 14 + Math.random() * 26;
-        ctx.quadraticCurveTo(x + (Math.random() - 0.5) * 40, y - 12, x, y);
+      while (y < S * 1.05) {
+        x += (r() - 0.5) * S * 0.08;
+        y += S * (0.012 + r() * 0.03);
+        ctx.quadraticCurveTo(x + (r() - 0.5) * S * 0.06, y - S * 0.012, x, y);
       }
       ctx.stroke();
     }
-    mottle(ctx, S, S, 18, '#b9b0a1', 0.14, 120);
-    grain(ctx, S, S, 8);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 0.6), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.06, 0.24), { repeat, srgb: false }),
-    };
+
+    // Hauptadern: breiter, weicher, mit Verästelung
+    for (let i = 0; i < 8; i++) {
+      const startX = r() * S;
+      ctx.strokeStyle = `rgba(70,66,60,${0.1 + r() * 0.14})`;
+      ctx.lineWidth = S * (0.004 + r() * 0.01);
+      ctx.beginPath();
+      ctx.moveTo(startX, -20);
+      for (let y = 0; y < S + 20; y += S * 0.08) {
+        ctx.lineTo(startX + Math.sin(y * 0.004 + i) * S * 0.13 + (r() - 0.5) * S * 0.03, y);
+      }
+      ctx.stroke();
+    }
+
+    // Kristallkörner
+    for (let i = 0; i < 5000; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      const a = 0.02 + r() * 0.09;
+      ctx.fillStyle = r() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(90,84,74,${a})`;
+      ctx.fillRect(x, y, 1 + r() * 2, 1 + r() * 2);
+    }
+
+    ctx.globalCompositeOperation = 'overlay';
+    mottle(ctx, S, S, 16, '#b9b0a1', 0.16, S * 0.22);
+    ctx.globalCompositeOperation = 'source-over';
+    grain(ctx, S, S, 4);
+
+    const hgt = heightFrom(cv, { blur: 0.5 });
+    const vctx = hgt.getContext('2d');
+    vctx.globalAlpha = 0.4;
+    vctx.drawImage(fieldCanvas(fbm(S, S, 9, 3, 5), S, S, { lo: 90, hi: 190 }), 0, 0);
+    vctx.globalAlpha = 1;
+
+    return pack(cv, hgt, { repeat, nStr: 0.7, rLo: 0.06, rHi: 0.26, aniso: 16 });
   });
 }
 
-/* ------------------------------------------------------- brass & gold */
+/* ------------------------------------------------------- Messing & Gold */
 export function brass(repeat = [1, 1]) {
   return memo('brass' + repeat, () => {
-    const S = 256;
+    const S = SZ(512);
     const cv = canvas(S, S);
     const ctx = cv.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, S, 0);
-    g.addColorStop(0, '#8b6a2b');
-    g.addColorStop(0.25, '#e6c883');
-    g.addColorStop(0.5, '#c9a555');
-    g.addColorStop(0.75, '#f3dda3');
-    g.addColorStop(1, '#8b6a2b');
+    g.addColorStop(0, '#8a6828');
+    g.addColorStop(0.18, '#e8cc86');
+    g.addColorStop(0.42, '#c9a555');
+    g.addColorStop(0.62, '#f5e0a8');
+    g.addColorStop(0.85, '#b8913f');
+    g.addColorStop(1, '#8a6828');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
-    // fine brushing
-    for (let i = 0; i < 260; i++) {
-      const y = Math.random() * S;
-      ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.08)';
-      ctx.lineWidth = 0.6;
+
+    const r = prng(29);
+
+    // gebürstete Struktur
+    for (let i = 0; i < 900; i++) {
+      const y = r() * S;
+      ctx.strokeStyle = r() > 0.5 ? `rgba(255,255,255,${0.05 + r() * 0.1})` : `rgba(0,0,0,${0.04 + r() * 0.09})`;
+      ctx.lineWidth = 0.7;
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.lineTo(S, y + (Math.random() - 0.5) * 2);
+      ctx.lineTo(S, y + (r() - 0.5) * 3);
       ctx.stroke();
     }
-    grain(ctx, S, S, 10);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 0.8), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.12, 0.34), { repeat, srgb: false }),
-    };
+
+    // Patina in Vertiefungen (breite dunkle Flecken)
+    const patina = fbm(S, S, 4, 4, 61);
+    const pctx = canvas(S, S);
+    const pimg = pctx.getContext('2d').createImageData(S, S);
+    for (let i = 0; i < patina.length; i++) {
+      const v = Math.max(0, Math.min(1, (patina[i] - 0.45) * 3));
+      const o = i * 4;
+      pimg.data[o] = 72;
+      pimg.data[o + 1] = 92;
+      pimg.data[o + 2] = 62;
+      pimg.data[o + 3] = v * 170;
+    }
+    pctx.getContext('2d').putImageData(pimg, 0, 0);
+    ctx.drawImage(pctx, 0, 0);
+
+    // Kratzer
+    for (let i = 0; i < 60; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      const l = S * (0.02 + r() * 0.14);
+      const a = r() * Math.PI;
+      ctx.strokeStyle = `rgba(255,246,220,${0.1 + r() * 0.25})`;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      ctx.stroke();
+    }
+    grain(ctx, S, S, 5);
+
+    const hgt = heightFrom(cv, { blur: 0.35 });
+    drawFibers(hgt, { count: 1200, len: S * 0.12, width: 1, light: 0.08, dark: 0.1, seed: 33, angle: 0 });
+
+    return pack(cv, hgt, { repeat, nStr: 0.85, rLo: 0.1, rHi: 0.46, aniso: 16 });
   });
 }
 
-/* ------------------------------------------------------------ wallpaper */
+/* -------------------------------------------------------------- Tapete */
 export function wallpaper(repeat = [4, 2]) {
   return memo('wallpaper' + repeat, () => {
-    const S = 512;
+    const S = SZ(640);
     const cv = canvas(S, S);
     const ctx = cv.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, 0, S);
-    g.addColorStop(0, '#10382d');
+    g.addColorStop(0, '#12402f');
     g.addColorStop(0.5, '#0a2a21');
-    g.addColorStop(1, '#123c30');
+    g.addColorStop(1, '#144634');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
 
-    ctx.strokeStyle = 'rgba(198, 160, 88, 0.17)';
-    ctx.lineWidth = 1.3;
+    // Gewebestruktur der Seide
+    const r = prng(17);
+    for (let i = 0; i < S; i += 3) {
+      ctx.strokeStyle = `rgba(255,255,255,${0.012 + r() * 0.02})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, i + 0.5);
+      ctx.lineTo(S, i + 0.5);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(0,0,0,${0.02 + r() * 0.03})`;
+      ctx.beginPath();
+      ctx.moveTo(i + 0.5, 0);
+      ctx.lineTo(i + 0.5, S);
+      ctx.stroke();
+    }
+
+    // Damast
     const step = S / 4;
+    ctx.lineCap = 'round';
     for (let y = 0; y <= S; y += step) {
       for (let x = 0; x <= S; x += step) {
         const ox = x + ((y / step) % 2 ? step / 2 : 0);
         ctx.save();
         ctx.translate(ox, y);
         ctx.rotate(Math.PI / 4);
-        // damask leaf
+        ctx.strokeStyle = 'rgba(206, 168, 96, 0.26)';
+        ctx.lineWidth = S * 0.0035;
         ctx.beginPath();
-        ctx.moveTo(0, -22);
-        ctx.bezierCurveTo(18, -12, 18, 12, 0, 24);
-        ctx.bezierCurveTo(-18, 12, -18, -12, 0, -22);
+        ctx.moveTo(0, -S * 0.045);
+        ctx.bezierCurveTo(S * 0.036, -S * 0.024, S * 0.036, S * 0.024, 0, S * 0.05);
+        ctx.bezierCurveTo(-S * 0.036, S * 0.024, -S * 0.036, -S * 0.024, 0, -S * 0.045);
         ctx.stroke();
+        ctx.strokeStyle = 'rgba(226, 190, 118, 0.16)';
+        ctx.lineWidth = S * 0.0018;
         ctx.beginPath();
-        ctx.moveTo(0, -22);
-        ctx.lineTo(0, 24);
+        ctx.moveTo(0, -S * 0.045);
+        ctx.lineTo(0, S * 0.05);
         ctx.stroke();
+        ctx.globalAlpha = 0.3;
         ctx.beginPath();
-        ctx.arc(0, 0, 33, 0, Math.PI * 2);
-        ctx.globalAlpha = 0.4;
+        ctx.arc(0, 0, S * 0.066, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.globalAlpha = 1;
         ctx.restore();
       }
     }
-    grain(ctx, S, S, 16);
-    return {
-      map: tex(cv, { repeat }),
-      normal: tex(normalFrom(cv, 1.1), { repeat, srgb: false }),
-      rough: tex(roughFrom(cv, 0.82, 0.96), { repeat, srgb: false }),
-    };
+
+    // sanfte Alterung
+    ctx.globalCompositeOperation = 'overlay';
+    mottle(ctx, S, S, 12, '#000000', 0.2, S * 0.3);
+    ctx.globalCompositeOperation = 'source-over';
+    grain(ctx, S, S, 10);
+
+    const hgt = heightFrom(cv, { blur: 0.7 });
+    drawFibers(hgt, { count: 1400, len: 4, width: 1, light: 0.06, dark: 0.08, seed: 44, angle: Math.PI / 4 });
+
+    return pack(cv, hgt, { repeat, nStr: 1.0, rLo: 0.78, rHi: 0.95 });
+  });
+}
+
+/* ---------------------------------------------------------------- Samt */
+export function velvet(repeat = [2, 2], color = '#5a0f18') {
+  return memo('velvet' + repeat + color, () => {
+    const S = SZ(512);
+    const pile = fbm(S, S, 28, 4, 71);
+    const hgt = fieldCanvas(pile, S, S, { lo: 96, hi: 210, curve: 1.2 });
+    drawFibers(hgt, { count: S * 4, len: 8, width: 1, light: 0.16, dark: 0.2, seed: 51, angle: 0 });
+
+    const albedo = tint(hgt, color, 0.86);
+    const ctx = albedo.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, S * 0.6, S);
+    g.addColorStop(0, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.5, 'rgba(0,0,0,0.05)');
+    g.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    grain(ctx, S, S, 8);
+
+    return pack(albedo, hgt, { repeat, nStr: 1.5, rLo: 0.6, rHi: 0.92, aniso: 16 });
+  });
+}
+
+/* --------------------------------------------------------- Fliesen */
+export function tile(repeat = [3, 3], color = '#e9e4d8') {
+  return memo('tile' + repeat + color, () => {
+    const S = SZ(512);
+    const albedo = canvas(S, S);
+    const ctx = albedo.getContext('2d');
+    const hgt = canvas(S, S);
+    const hctx = hgt.getContext('2d');
+    const N = 4;
+    const cell = S / N;
+    const grout = cell * 0.055;
+    const r = prng(9);
+
+    ctx.fillStyle = '#8c8578';
+    ctx.fillRect(0, 0, S, S);
+    hctx.fillStyle = '#3a3a3a';
+    hctx.fillRect(0, 0, S, S);
+
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const px = x * cell;
+        const py = y * cell;
+        const shade = 0.94 + r() * 0.06;
+        ctx.fillStyle = color;
+        ctx.globalAlpha = shade;
+        ctx.fillRect(px + grout, py + grout, cell - grout * 2, cell - grout * 2);
+        ctx.globalAlpha = 1;
+        // Glasur-Schlieren
+        const gx = px + cell * (0.2 + r() * 0.6);
+        const gy = py + cell * (0.2 + r() * 0.6);
+        const gl = ctx.createRadialGradient(gx, gy, 0, gx, gy, cell * 0.55);
+        gl.addColorStop(0, 'rgba(255,255,255,0.35)');
+        gl.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gl;
+        ctx.fillRect(px + grout, py + grout, cell - grout * 2, cell - grout * 2);
+
+        hctx.fillStyle = '#e6e6e6';
+        hctx.fillRect(px + grout, py + grout, cell - grout * 2, cell - grout * 2);
+      }
+    }
+    // feine Fugenkrümel
+    for (let i = 0; i < 900; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      ctx.fillStyle = `rgba(0,0,0,${0.02 + r() * 0.05})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+    grain(ctx, S, S, 4);
+
+    return pack(albedo, hgt, { repeat, nStr: 1.1, rLo: 0.08, rHi: 0.7, aniso: 16 });
+  });
+}
+
+/* -------------------------------------------------------------- Putz */
+export function plaster(repeat = [2, 2], color = '#d8d2c4') {
+  return memo('plaster' + repeat + color, () => {
+    const S = SZ(512);
+    const base = fbm(S, S, 7, 5, 23);
+    const hgt = fieldCanvas(base, S, S, { lo: 120, hi: 205 });
+    drawFibers(hgt, { count: 1500, len: 5, width: 1, light: 0.12, dark: 0.12, seed: 24 });
+    const albedo = tint(hgt, color, 0.7);
+    const ctx = albedo.getContext('2d');
+    ctx.globalCompositeOperation = 'overlay';
+    mottle(ctx, S, S, 10, '#000000', 0.12, S * 0.25);
+    ctx.globalCompositeOperation = 'source-over';
+    grain(ctx, S, S, 6);
+    return pack(albedo, hgt, { repeat, nStr: 1.0, rLo: 0.82, rHi: 0.95 });
+  });
+}
+
+/* ------------------------------------------------------------- Leder */
+export function leather(repeat = [2, 2], color = '#3a1a12') {
+  return memo('leather' + repeat + color, () => {
+    const S = SZ(512);
+    const cells = fbm(S, S, 42, 3, 31, 0.62);
+    const hgt = fieldCanvas(cells, S, S, { lo: 110, hi: 215, curve: 1.3 });
+    const hctx = hgt.getContext('2d');
+    hctx.globalCompositeOperation = 'overlay';
+    hctx.globalAlpha = 0.5;
+    hctx.drawImage(fieldCanvas(fbm(S, S, 6, 3, 37), S, S, { lo: 80, hi: 190 }), 0, 0);
+    hctx.globalAlpha = 1;
+    hctx.globalCompositeOperation = 'source-over';
+    drawFibers(hgt, { count: 900, len: 6, width: 1, light: 0.08, dark: 0.16, seed: 35 });
+
+    const albedo = tint(hgt, color, 0.78);
+    const actx = albedo.getContext('2d');
+    actx.globalAlpha = 0.2;
+    mottle(actx, S, S, 10, '#000000', 0.24, S * 0.2);
+    actx.globalAlpha = 1;
+    grain(actx, S, S, 8);
+
+    return pack(albedo, hgt, { repeat, nStr: 1.7, rLo: 0.38, rHi: 0.72, displacement: true, aniso: 16 });
+  });
+}
+
+/* ------------------------------------------------------ Anzugstoff */
+export function fabric(repeat = [3, 3], color = '#171a22') {
+  return memo('fabric' + repeat + color, () => {
+    const S = SZ(512);
+    const hgt = canvas(S, S);
+    const hctx = hgt.getContext('2d');
+    hctx.fillStyle = '#8a8a8a';
+    hctx.fillRect(0, 0, S, S);
+    // Köperbindung: schräge Rippen
+    hctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    hctx.lineWidth = 1.2;
+    for (let i = -S; i < S * 2; i += 4) {
+      hctx.beginPath();
+      hctx.moveTo(i, 0);
+      hctx.lineTo(i + S, S);
+      hctx.stroke();
+    }
+    hctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    for (let i = -S; i < S * 2; i += 8) {
+      hctx.beginPath();
+      hctx.moveTo(i + 2, 0);
+      hctx.lineTo(i + 2 + S, S);
+      hctx.stroke();
+    }
+    drawFibers(hgt, { count: 1600, len: 4, width: 1, light: 0.12, dark: 0.14, seed: 41 });
+
+    const albedo = tint(hgt, color, 0.8);
+    const actx = albedo.getContext('2d');
+    actx.globalCompositeOperation = 'overlay';
+    mottle(actx, S, S, 8, '#ffffff', 0.08, S * 0.3);
+    actx.globalCompositeOperation = 'source-over';
+    grain(actx, S, S, 6);
+
+    return pack(albedo, hgt, { repeat, nStr: 1.2, rLo: 0.72, rHi: 0.94, aniso: 16 });
+  });
+}
+
+/* -------------------------------------------------------------- Haut */
+export function skin(repeat = [1, 1], color = '#d9a985') {
+  return memo('skin' + repeat + color, () => {
+    const S = SZ(512);
+    const base = fbm(S, S, 9, 4, 53);
+    const hgt = fieldCanvas(base, S, S, { lo: 148, hi: 186 });
+    const hctx = hgt.getContext('2d');
+    // Poren
+    const r = prng(57);
+    for (let i = 0; i < S * 6; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      hctx.fillStyle = `rgba(0,0,0,${0.08 + r() * 0.16})`;
+      hctx.beginPath();
+      hctx.arc(x, y, 0.6 + r() * 0.9, 0, Math.PI * 2);
+      hctx.fill();
+    }
+    // feine Fältchen
+    hctx.strokeStyle = 'rgba(0,0,0,0.06)';
+    hctx.lineWidth = 1;
+    for (let i = 0; i < 40; i++) {
+      const x = r() * S;
+      const y = r() * S;
+      hctx.beginPath();
+      hctx.moveTo(x, y);
+      hctx.quadraticCurveTo(x + 8, y + 2, x + 16 + r() * 10, y + (r() - 0.5) * 6);
+      hctx.stroke();
+    }
+
+    const albedo = tint(hgt, color, 0.62);
+    const actx = albedo.getContext('2d');
+    // Rötung an Wangen/Ohren-ähnlichen Stellen
+    actx.globalCompositeOperation = 'soft-light';
+    mottle(actx, S, S, 10, '#c0483c', 0.22, S * 0.2);
+    actx.globalCompositeOperation = 'source-over';
+    grain(actx, S, S, 3);
+
+    return pack(albedo, hgt, { repeat, nStr: 0.6, rLo: 0.44, rHi: 0.66, aniso: 8 });
   });
 }
 
