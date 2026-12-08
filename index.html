@@ -12,6 +12,7 @@
 <body>
 <div id="app">
   <canvas id="stage"></canvas>
+  <div id="fade" aria-hidden="true"></div>
   <div class="vignette"></div>
   <div class="grain"></div>
 
@@ -104,6 +105,19 @@
       <div class="drink-list" id="drink-list"></div>
       <div class="sheet-foot">
         <button class="btn ghost" id="drinks-close" type="button">Zurück in den Saal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SERVICE / BUCHUNG ============ -->
+  <div id="choice" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Auswahl">
+    <div class="sheet-inner narrow">
+      <p class="sheet-kicker" id="choice-kicker">Service</p>
+      <h1 class="sheet-title" id="choice-title">Auswahl</h1>
+      <p class="sheet-sub" id="choice-sub"></p>
+      <div class="choice-list" id="choice-list"></div>
+      <div class="sheet-foot">
+        <button class="btn ghost" id="choice-close" type="button">Zurück</button>
       </div>
     </div>
   </div>

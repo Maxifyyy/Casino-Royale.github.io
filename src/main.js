@@ -16,12 +16,26 @@ import { buildRooms } from './meshes/rooms.js';
 import { buildNpcs } from './meshes/npcs.js';
 import { buildUpper } from './meshes/upper.js';
 import { buildStaff } from './meshes/staff.js';
+import { buildRestaurant } from './meshes/restaurant.js';
+import { buildHotel } from './meshes/hotel.js';
 import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
 import { createProgress } from './progress.js';
 import { createSystemsUI } from './ui/systems.js';
 import { createCharacterEditor } from './ui/editor.js';
 import { createPerfMonitor } from './perf.js';
+
+const HALL_BOUNDS = { x: 16.4, z: 13.4 };
+const WING_BOUNDS = { x: 78, z: 44 };
+
+function fadeTo(fn) {
+  const f = el('fade');
+  f.classList.add('on');
+  setTimeout(() => {
+    fn();
+    setTimeout(() => f.classList.remove('on'), 150);
+  }, 360);
+}
 
 const el = (id) => document.getElementById(id);
 const stage = el('stage');
@@ -32,6 +46,10 @@ const rooms = buildRooms(engine.scene);
 const npcs = buildNpcs(engine.scene);
 const upper = buildUpper(engine.scene);
 const staff = buildStaff(engine.scene);
+// Restaurant und Hotel liegen als eigene Räume weit ausserhalb der Halle in
+// derselben Szene — so muss keine bestehende Wand geöffnet werden.
+const resto = buildRestaurant(engine.scene);
+const hotel = buildHotel(engine.scene);
 const store = createStore(renderAccount);
 const audio = createAudio();
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -269,8 +287,46 @@ function openSheet(node) {
 }
 
 function closeSheets() {
-  ['menu', 'shop', 'over', 'drinks'].forEach((id) => el(id).classList.add('hidden'));
+  ['menu', 'shop', 'over', 'drinks', 'choice'].forEach((id) => el(id).classList.add('hidden'));
   sheetOpen = null;
+}
+
+/* --------------------------------------------------------- Servicekarte */
+function openChoice({ kicker, title, sub, items }) {
+  el('choice-kicker').textContent = kicker;
+  el('choice-title').textContent = title;
+  el('choice-sub').textContent = sub || '';
+  const list = el('choice-list');
+  list.textContent = '';
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'choice-row';
+    const left = document.createElement('span');
+    const name = document.createElement('b');
+    name.textContent = it.label;
+    left.appendChild(name);
+    if (it.note) {
+      const note = document.createElement('small');
+      note.textContent = it.note;
+      left.appendChild(note);
+    }
+    b.appendChild(left);
+    if (it.price != null) {
+      const p = document.createElement('span');
+      p.className = 'choice-price';
+      p.textContent = eur(it.price);
+      b.appendChild(p);
+    }
+    b.disabled = !!it.disabled;
+    b.addEventListener('click', () => {
+      closeSheets();
+      it.action?.();
+    });
+    list.appendChild(b);
+  }
+  openSheet(el('choice'));
+  audio.click?.();
 }
 
 let selectedId = null;
@@ -398,6 +454,8 @@ avatar.setFloors({ zones: upper.zones, ramps: upper.ramps });
 const ALL_COLLIDERS = [
   ...rooms.colliders,
   ...upper.colliders,
+  ...resto.colliders,
+  ...hotel.colliders,
   { x0: -2.7, x1: 2.7, z0: -1.0, z1: 4.2 }, // Roulette
   { x0: -8.3, x1: -3.9, z0: -0.7, z1: 2.7 }, // Blackjack
   { x0: 3.9, x1: 8.3, z0: -0.7, z1: 2.7 }, // Sic Bo
@@ -470,6 +528,108 @@ for (const n of npcs.list) {
 for (const s of staff.list) {
   addDynamicSpot(s, s.name, () => talk(s));
 }
+
+/* ------------------------------------------------ Restaurant & Hotel */
+function goRestaurant() {
+  fadeTo(() => {
+    avatar.teleport(59.3, 8.2);
+    avatar.setBounds(WING_BOUNDS);
+    ui.setArea('Restaurant · Le Cercle');
+    audio.door?.();
+  });
+}
+function goHotel() {
+  fadeTo(() => {
+    avatar.teleport(60, 18.9);
+    avatar.setBounds(WING_BOUNDS);
+    ui.setArea('Hotel · Réception');
+    audio.door?.();
+  });
+}
+function goHall(x = 7.2, z = -10.2) {
+  fadeTo(() => {
+    avatar.teleport(x, z);
+    avatar.setBounds(HALL_BOUNDS);
+    ui.setArea('Haupthalle');
+    audio.door?.();
+  });
+}
+
+addSpot([7.2, -10.6], 1.9, 'Restaurant · Le Cercle', goRestaurant);
+addSpot([-3.2, 11.2], 1.9, 'Hotel · Réception', goHotel);
+
+function dineIn(label, price, xp, note) {
+  if (!store.can(price)) {
+    toast('Dafür reicht das Guthaben nicht.');
+    return;
+  }
+  store.add(-price);
+  progress.addXp(xp);
+  progress.stat('dinner');
+  progress.visitArea('restaurant');
+  avatar.giveGlass('wine', 0x6d0f1c);
+  audio.chipStack?.();
+  toast(note);
+  renderAccount();
+}
+
+for (const s of resto.spots) {
+  if (s.kind === 'exit') addSpot(s.pos, 1.5, 'Zum Casino', () => goHall(7.2, -10.2));
+  else if (s.kind === 'table') addSpot(s.pos, 1.25, `${s.label} · Menü 65 €`, () => dineIn(s.label, 65, 10, 'Drei Gänge, eine Flasche, ein guter Abend.'));
+  else if (s.kind === 'bar') addSpot(s.pos, 1.6, 'Bar · Apéritif 18 €', () => dineIn('Apéritif', 18, 4, 'Ein Negroni, eiskalt gerührt.'));
+  else if (s.kind === 'pass') addSpot(s.pos, 1.5, 'Küche · Degustation 34 €', () => dineIn('Degustation', 34, 6, 'Vom Pass, noch heiss.'));
+}
+
+const bookedRooms = new Set();
+function bookRoom(r) {
+  if (bookedRooms.has(r.id)) return;
+  if (!store.can(r.price)) {
+    toast('Dieses Zimmer liegt über Ihrem Rahmen.');
+    return;
+  }
+  store.add(-r.price);
+  bookedRooms.add(r.id);
+  progress.addXp(30);
+  progress.stat('hotel');
+  progress.visitArea(r.id === '103' ? 'suite' : 'hotel');
+  audio.win?.();
+  renderAccount();
+  toast(`Zimmer ${r.id} gebucht — ${r.name}.`);
+}
+
+function openRooms() {
+  openChoice({
+    kicker: 'Réception',
+    title: 'Zimmer wählen',
+    sub: 'Die Rechnung läuft über Ihr Spielkonto. Der Schlüssel liegt danach an der Rezeption.',
+    items: hotel.rooms.map((r) => ({
+      label: `Zimmer ${r.id} · ${r.name}`,
+      note: bookedRooms.has(r.id) ? 'Gebucht — der Schlüssel ist da' : 'Noch frei',
+      price: bookedRooms.has(r.id) ? null : r.price,
+      disabled: bookedRooms.has(r.id) || !store.can(r.price),
+      action: () => bookRoom(r),
+    })),
+  });
+}
+
+addSpot(hotel.reception, 2.2, 'Rezeption · Zimmer buchen', openRooms);
+for (const spot of hotel.spots) {
+  if (spot.kind === 'room') {
+    addSpot(spot.pos, 1.5, `Zimmer ${spot.id}`, () => {
+      if (!bookedRooms.has(spot.id)) {
+        openRooms();
+        return;
+      }
+      progress.addXp(6);
+      progress.stat('nacht');
+      toast(`Zimmer ${spot.id} — der Schlüssel passt.`);
+    });
+  } else if (spot.kind === 'exit') {
+    addSpot(spot.pos, 1.5, 'Zum Casino', () => goHall(-3.2, 11.2));
+  }
+}
+
+el('choice-close').addEventListener('click', () => closeSheets());
 
 // VIP-Lounge: Privé-Poker und Champagner, nur oben erreichbar.
 const VIP = upper.vip;
@@ -585,6 +745,7 @@ avatar.onStep = () => audio.footstep?.('carpet');
 
 /* Welcher Bereich des Casinos gerade betreten ist. */
 function zoneAt(x, z) {
+  if (x > 45) return z > 12 ? { id: 'hotel', label: 'Hotel · Réception' } : { id: 'restaurant', label: 'Restaurant · Le Cercle' };
   if (avatar.floor > 2) {
     if (x < -12.8 && z > -6.2 && z < 2) return { id: 'vip', label: 'VIP · Privé' };
     return { id: 'galerie', label: 'Galerie' };
@@ -900,6 +1061,8 @@ function frame(now) {
   perf.update?.(dt, performance.now());
   refreshGate();
   upper.update?.(dt);
+  resto.update?.(dt, acc);
+  hotel.update?.(dt, acc);
   ui.update?.(dt);
   for (const g of games) g.update?.(dt, acc);
 

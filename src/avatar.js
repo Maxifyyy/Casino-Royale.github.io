@@ -539,6 +539,10 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
     setColliders(list) {
       colliders = list;
     },
+    setBounds(b = {}) {
+      if (b.x) bounds.x = b.x;
+      if (b.z) bounds.z = b.z;
+    },
     setFloors({ zones = [], ramps: r = [] } = {}) {
       upperZones = zones;
       ramps = r;
