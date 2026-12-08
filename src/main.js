@@ -228,6 +228,9 @@ const pokerVip = createPoker(ctx, {
   blurb: 'Texas Hold’em über den Dächern, drei Gegner, kein Limit. Nur für Mitglieder.',
   tagline: 'Oben, wo die Stadt durchs Glas schaut: eine Hand, die niemand sieht.',
 });
+// Die Lounge ist nur 3 m hoch — die Standardkamera des Pokers säße über der Decke.
+pokerVip.camera.pos = [VIP_ROOM.table[0], VIP_ROOM.room.y + 2.02, VIP_ROOM.table[1] + 1.72];
+pokerVip.camera.look = [VIP_ROOM.table[0], VIP_ROOM.room.y + 0.82, VIP_ROOM.table[1] - 0.25];
 games.push(pokerVip);
 
 // Die Automatenwand: neben dem Hauptgerät stehen drei weitere Maschinen.
