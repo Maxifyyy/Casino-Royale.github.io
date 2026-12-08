@@ -88,6 +88,9 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
   let fps = 0;
   let ms = 0;
   let hudTime = 0;
+  let lastCalls = 0;
+  let lastTris = 0;
+  if (renderer.info) renderer.info.autoReset = false;
 
   /* ------------------------------------------------------------- HUD */
   let hud = null;
@@ -130,8 +133,8 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
     els.ms.classList.toggle('bad', ms > 33);
 
     els.scale.textContent = `${Math.round(scale * 100)} %`;
-    els.calls.textContent = String(renderer.info?.render?.calls ?? '–');
-    const tris = renderer.info?.render?.triangles;
+    els.calls.textContent = String(lastCalls);
+    const tris = lastTris;
     els.tris.textContent =
       typeof tris === 'number' ? (tris > 1000 ? `${(tris / 1000).toFixed(1)}k` : String(tris)) : '–';
     els.bar.style.width = `${Math.max(0, Math.min(1, (1 - (ms - 8) / 34))) * 100}%`;
@@ -197,6 +200,12 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
       return;
     }
 
+    if (renderer.info) {
+      lastCalls = renderer.info.render.calls;
+      lastTris = renderer.info.render.triangles;
+      renderer.info.reset();
+    }
+
     let frameMs;
     if (lastNow > 0) {
       frameMs = t - lastNow;
@@ -252,8 +261,8 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
       ratio: +(renderer.getPixelRatio?.() ?? scale).toFixed(2),
       ceiling: +ceiling.toFixed(2),
       adaptive,
-      calls: renderer.info?.render?.calls ?? 0,
-      triangles: renderer.info?.render?.triangles ?? 0,
+      calls: lastCalls,
+      triangles: lastTris,
     };
   }
 

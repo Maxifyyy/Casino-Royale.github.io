@@ -897,7 +897,7 @@ function frame(now) {
   }
   npcs.update(dt, acc, avatar.pos);
   staff.update?.(dt, acc, avatar.pos);
-  perf.update?.(dt, acc);
+  perf.update?.(dt, performance.now());
   refreshGate();
   upper.update?.(dt);
   ui.update?.(dt);
