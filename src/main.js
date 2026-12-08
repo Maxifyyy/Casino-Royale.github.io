@@ -50,6 +50,14 @@ const staff = buildStaff(engine.scene);
 // derselben Szene — so muss keine bestehende Wand geöffnet werden.
 const resto = buildRestaurant(engine.scene);
 const hotel = buildHotel(engine.scene);
+
+// Die Belichtung ist auf die grosse Halle ausgelegt: in den kleinen Räumen
+// würden die vielen Punktlichter ausbrennen.
+for (const wing of [resto.group, hotel.group]) {
+  wing?.traverse?.((o) => {
+    if (o.isLight) o.intensity *= 0.55;
+  });
+}
 const store = createStore(renderAccount);
 const audio = createAudio();
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
