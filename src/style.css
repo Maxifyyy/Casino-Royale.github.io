@@ -139,7 +139,16 @@ button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; 
 }
 .chip.allin span { background: none; width: auto; height: auto; color: inherit; }
 
-.table-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: 4px; }
+.table-controls {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 30;
+  max-width: min(92vw, 780px); padding: 8px 10px;
+  background: rgba(9, 14, 12, 0.72);
+  border: 1px solid var(--hair); border-radius: 4px;
+  backdrop-filter: blur(12px) saturate(120%);
+}
+.walking .table-controls { display: none; }
 .btn {
   padding: 10px 16px; border: 1px solid var(--hair); border-radius: 3px;
   font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
@@ -366,7 +375,7 @@ button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; 
   .bar-bottom { gap: 10px; padding: 10px; margin: 0 10px 10px; }
   .chips { width: 100%; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
-  .table-controls { order: 2; width: 100%; }
+  .table-controls { bottom: calc(128px + env(safe-area-inset-bottom)); width: auto; max-width: 94vw; }
   .stake { order: 1; margin-left: auto; }
   .chip { width: 36px; height: 36px; flex: 0 0 auto; }
   .btn { padding: 9px 12px; font-size: 10px; }
