@@ -337,6 +337,28 @@ button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; 
 }
 #fade.on { opacity: 1; }
 
+#mission {
+  position: absolute; left: 22px; top: 112px; z-index: 6; width: 232px;
+  padding: 12px 14px 11px; border: 1px solid var(--hair); border-radius: 3px;
+  background: rgba(8, 12, 11, 0.72); backdrop-filter: blur(14px) saturate(120%);
+  pointer-events: none; transition: opacity 0.3s ease;
+}
+#mission.empty { opacity: 0; }
+#mission .m-kick {
+  margin: 0 0 7px; font-size: 8px; font-weight: 600; letter-spacing: 0.3em;
+  text-transform: uppercase; color: var(--brass);
+}
+#mission .m-step {
+  margin: 0; padding-right: 26px; font-family: var(--serif); font-size: 15px;
+  line-height: 1.28; color: var(--cream);
+}
+#mission .m-track { margin-top: 10px; height: 2px; background: rgba(255, 255, 255, 0.12); }
+#mission .m-track i { display: block; width: 0; height: 100%; background: var(--brass); transition: width 0.35s ease; }
+#mission .m-count {
+  position: absolute; right: 14px; bottom: 8px; margin: 0; font-size: 9px;
+  letter-spacing: 0.14em; color: var(--muted);
+}
+
 .choice-list { display: grid; gap: 8px; }
 .choice-row {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;

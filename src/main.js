@@ -18,6 +18,7 @@ import { buildUpper } from './meshes/upper.js';
 import { buildStaff } from './meshes/staff.js';
 import { buildRestaurant } from './meshes/restaurant.js';
 import { buildHotel } from './meshes/hotel.js';
+import { buildRoof } from './meshes/roof.js';
 import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
 import { createProgress } from './progress.js';
@@ -26,7 +27,7 @@ import { createCharacterEditor } from './ui/editor.js';
 import { createPerfMonitor } from './perf.js';
 
 const HALL_BOUNDS = { x: 16.4, z: 13.4 };
-const WING_BOUNDS = { x: 78, z: 44 };
+const WING_BOUNDS = { x: 78, z: 62 };
 
 function fadeTo(fn) {
   const f = el('fade');
@@ -50,10 +51,11 @@ const staff = buildStaff(engine.scene);
 // derselben Szene — so muss keine bestehende Wand geöffnet werden.
 const resto = buildRestaurant(engine.scene);
 const hotel = buildHotel(engine.scene);
+const roof = buildRoof(engine.scene);
 
 // Die Belichtung ist auf die grosse Halle ausgelegt: in den kleinen Räumen
 // würden die vielen Punktlichter ausbrennen.
-for (const wing of [resto.group, hotel.group]) {
+for (const wing of [resto.group, hotel.group, roof.group]) {
   wing?.traverse?.((o) => {
     if (o.isLight) o.intensity *= 0.55;
   });
@@ -464,6 +466,7 @@ const ALL_COLLIDERS = [
   ...upper.colliders,
   ...resto.colliders,
   ...hotel.colliders,
+  ...roof.colliders,
   { x0: -2.7, x1: 2.7, z0: -1.0, z1: 4.2 }, // Roulette
   { x0: -8.3, x1: -3.9, z0: -0.7, z1: 2.7 }, // Blackjack
   { x0: 3.9, x1: 8.3, z0: -0.7, z1: 2.7 }, // Sic Bo
@@ -637,6 +640,177 @@ for (const spot of hotel.spots) {
   }
 }
 
+/* ------------------------------------------------ Dachterrasse */
+function goRoof() {
+  fadeTo(() => {
+    avatar.teleport(60, 45.9);
+    avatar.setBounds(WING_BOUNDS);
+    ui.setArea('Skybar · Dachterrasse');
+    audio.door?.();
+  });
+}
+function leaveRoof() {
+  fadeTo(() => {
+    avatar.teleport(64.4, 19.6);
+    avatar.setBounds(WING_BOUNDS);
+    ui.setArea('Hotel · Réception');
+    audio.door?.();
+  });
+}
+
+addSpot([65.4, 19.6], 1.7, 'Aufzug · Skybar 360', goRoof);
+
+function skyDrink() {
+  if (!store.can(22)) {
+    toast('Dafür reicht das Guthaben nicht.');
+    return;
+  }
+  store.add(-22);
+  progress.addXp(6);
+  progress.stat('drinks');
+  avatar.giveGlass('cocktail', 0xd88b3a);
+  toast('Ein Signature-Cocktail, 42. Etage.');
+  renderAccount();
+}
+
+for (const s of roof.spots) {
+  if (s.kind === 'bar') addSpot(s.pos, 1.5, 'Skybar · Cocktail 22 €', skyDrink);
+  else if (s.kind === 'fire') {
+    addSpot(s.pos, 1.35, 'Am Feuer wärmen', () => {
+      progress.addXp(8);
+      progress.stat('fire');
+      toast('Das Feuer knistert. Der Abend wird lang.');
+    });
+  } else if (s.kind === 'view') {
+    addSpot(s.pos, 1.55, 'Auf die Stadt anstoßen', () => {
+      avatar.giveGlass('champagne', 0xf0e0b0);
+      progress.addXp(20);
+      progress.stat('roof');
+      progress.visitArea('roof');
+      toast('Champagner, 42. Etage, die halbe Stadt unter Ihnen.');
+    });
+  } else if (s.kind === 'exit') addSpot(s.pos, 1.45, 'Zum Hotel', leaveRoof);
+}
+
+/* ------------------------------------------------ Aufträge */
+const MISSION_KEY = 'casino-missions-v1';
+const MISSIONS = [
+  {
+    id: 'abend',
+    title: 'Der erste Abend',
+    reward: 300,
+    xp: 150,
+    steps: [
+      { label: 'Spielen Sie eine Runde an einem Tisch', check: () => (progress.stats.bets || 0) >= 1 },
+      { label: 'Trinken Sie etwas an der Bar', check: () => (progress.stats.drinks || 0) >= 1 },
+      { label: 'Essen Sie im Restaurant zu Abend', check: () => (progress.stats.dinner || 0) >= 1 },
+      { label: 'Buchen Sie ein Zimmer an der Réception', check: () => (progress.stats.hotel || 0) >= 1 },
+      { label: 'Stoßen Sie auf der Dachterrasse an', check: () => (progress.stats.roof || 0) >= 1 },
+    ],
+  },
+  {
+    id: 'serie',
+    title: 'Die Serie',
+    reward: 500,
+    xp: 220,
+    steps: [{ label: 'Gewinnen Sie drei Runden in Folge', check: () => (progress.stats.bestStreak || 0) >= 3 }],
+  },
+  {
+    id: 'gross',
+    title: 'Der große Abend',
+    reward: 700,
+    xp: 260,
+    steps: [{ label: 'Gewinnen Sie 500 € in einer Runde', check: () => (progress.stats.biggestWin || 0) >= 500 }],
+  },
+  {
+    id: 'hoch',
+    title: 'Der hohe Tisch',
+    reward: 900,
+    xp: 320,
+    steps: [{ label: 'Erreichen Sie Level 5', check: () => progress.level >= 5 }],
+  },
+];
+
+const missionState = { i: 0, s: 0 };
+try {
+  const raw = localStorage.getItem(MISSION_KEY);
+  if (raw) {
+    const v = JSON.parse(raw);
+    missionState.i = Math.min(MISSIONS.length, Math.max(0, v.i | 0));
+    missionState.s = Math.max(0, v.s | 0);
+  }
+} catch {
+  /* frischer Start */
+}
+function saveMissions() {
+  try {
+    localStorage.setItem(MISSION_KEY, JSON.stringify(missionState));
+  } catch {
+    /* Speicher voll — der Auftrag läuft trotzdem weiter */
+  }
+}
+
+function renderMission() {
+  const card = el('mission');
+  const m = MISSIONS[missionState.i];
+  if (!m) {
+    card.classList.add('empty');
+    return;
+  }
+  card.classList.remove('empty');
+  const step = m.steps[missionState.s];
+  el('mission-title').textContent = `Auftrag ${missionState.i + 1}/${MISSIONS.length} · ${m.title}`;
+  el('mission-step').textContent = step ? step.label : 'Belohnung wird ausgezahlt';
+  el('mission-count').textContent = `${missionState.s}/${m.steps.length}`;
+  el('mission-bar').style.width = `${Math.round((missionState.s / m.steps.length) * 100)}%`;
+}
+
+let checkingMissions = false;
+function tickMissions() {
+  if (checkingMissions) return;
+  checkingMissions = true;
+  try {
+    for (let guard = 0; guard < 16; guard += 1) {
+      const m = MISSIONS[missionState.i];
+      if (!m) break;
+      const step = m.steps[missionState.s];
+      if (!step || !step.check()) break;
+      missionState.s += 1;
+      if (missionState.s < m.steps.length) {
+        toast(`Erledigt: ${step.label}`);
+        progress.addXp(40);
+      } else {
+        store.add(m.reward);
+        progress.addXp(m.xp);
+        toast(`Auftrag erfüllt: ${m.title} · +${m.reward} €`);
+        audio.win?.();
+        renderAccount();
+        missionState.i += 1;
+        missionState.s = 0;
+      }
+      saveMissions();
+    }
+  } finally {
+    checkingMissions = false;
+  }
+  renderMission();
+}
+
+progress.on(() => tickMissions());
+const missions = {
+  get state() {
+    return { ...missionState };
+  },
+  get list() {
+    return MISSIONS;
+  },
+  tick: tickMissions,
+  render: renderMission,
+};
+renderMission();
+
+tickMissions();
+
 el('choice-close').addEventListener('click', () => closeSheets());
 
 // VIP-Lounge: Privé-Poker und Champagner, nur oben erreichbar.
@@ -753,7 +927,10 @@ avatar.onStep = () => audio.footstep?.('carpet');
 
 /* Welcher Bereich des Casinos gerade betreten ist. */
 function zoneAt(x, z) {
-  if (x > 45) return z > 12 ? { id: 'hotel', label: 'Hotel · Réception' } : { id: 'restaurant', label: 'Restaurant · Le Cercle' };
+  if (x > 45) {
+    if (z > 43) return { id: 'roof', label: 'Skybar · Dachterrasse' };
+    return z > 12 ? { id: 'hotel', label: 'Hotel · Réception' } : { id: 'restaurant', label: 'Restaurant · Le Cercle' };
+  }
   if (avatar.floor > 2) {
     if (x < -12.8 && z > -6.2 && z < 2) return { id: 'vip', label: 'VIP · Privé' };
     return { id: 'galerie', label: 'Galerie' };
@@ -1071,6 +1248,7 @@ function frame(now) {
   upper.update?.(dt);
   resto.update?.(dt, acc);
   hotel.update?.(dt, acc);
+  roof.update?.(dt, acc);
   ui.update?.(dt);
   for (const g of games) g.update?.(dt, acc);
 
@@ -1081,4 +1259,4 @@ function frame(now) {
 boot();
 
 // expose a couple of handles for debugging in the console
-window.__casino = { store, games, director, engine, selectTable, avatar, npcs, rooms, setWalking, upper };
+window.__casino = { store, games, director, engine, selectTable, avatar, npcs, rooms, setWalking, upper, missions, roof };
