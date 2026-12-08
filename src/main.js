@@ -796,7 +796,6 @@ function tickMissions() {
   renderMission();
 }
 
-progress.on(() => tickMissions());
 const missions = {
   get state() {
     return { ...missionState };
@@ -807,9 +806,8 @@ const missions = {
   tick: tickMissions,
   render: renderMission,
 };
-renderMission();
-
-tickMissions();
+// Der Fortschritt existiert erst weiter unten in dieser Datei — hier darf noch
+// nichts abonniert werden. Verdrahtung passiert kurz vor boot().
 
 el('choice-close').addEventListener('click', () => closeSheets());
 
@@ -1255,6 +1253,10 @@ function frame(now) {
   engine.render();
   requestAnimationFrame(frame);
 }
+
+progress.on(() => tickMissions());
+renderMission();
+tickMissions();
 
 boot();
 
