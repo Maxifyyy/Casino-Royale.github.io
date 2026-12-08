@@ -122,6 +122,25 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.004, 0.004), MAT.lapel);
   bridge.position.set(0, 0.024, 0.106);
   glasses.add(bridge);
+
+  // Bart (Dreitagebart oder Vollbart), standardmäßig aus
+  const beardMat = new THREE.MeshStandardMaterial({ color: 0x1a1210, roughness: 0.88, metalness: 0 });
+  const beard = new THREE.Group();
+  beard.visible = false;
+  head.add(beard);
+  const stache = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.013, 0.02), beardMat);
+  stache.position.set(0, -0.031, 0.103);
+  beard.add(stache);
+  for (const side of [-1, 1]) {
+    const burn = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.055, 0.03), beardMat);
+    burn.position.set(side * 0.088, -0.028, 0.058);
+    burn.rotation.y = side * 0.35;
+    beard.add(burn);
+  }
+  const chinBeard = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 10, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.5), beardMat);
+  chinBeard.position.set(0, -0.052, 0.03);
+  chinBeard.scale.set(1.05, 1, 1.12);
+  beard.add(chinBeard);
   for (const s of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), MAT.lapel);
     eye.position.set(s * 0.038, 0.022, 0.1);
@@ -593,14 +612,41 @@ export function createAvatar({ scene, camera, host, bounds = { x: 16.6, z: 13.6 
       sitting = false;
     },
     applyLook(look = {}) {
-      if (look.suit) {
-        MAT.suit.color.set(look.suit);
-        MAT.lapel.color.set(look.suit).multiplyScalar(0.55);
+      const suit = look.outfit || look.suit;
+      if (suit) {
+        MAT.suit.color.set(suit);
+        MAT.lapel.color.set(suit).multiplyScalar(0.55);
       }
-      if (look.hair) MAT.hair.color.set(look.hair);
-      if (look.accessory) {
-        glasses.visible = look.accessory === 'glasses';
-        watch.visible = look.accessory === 'watch';
+      const hairCol = look.hairColor || look.hair;
+      if (hairCol) MAT.hair.color.set(hairCol);
+      if (look.skin) MAT.skin.color.set(look.skin);
+
+      const acc = look.accessory;
+      if (acc) {
+        glasses.visible = acc === 'brille' || acc === 'glasses';
+        watch.visible = acc === 'uhr' || acc === 'watch';
+      }
+
+      // Körperbau: Höhe streckt die Figur, Statur die Gliedmaßen, Schultern den Torso
+      const h = look.height ?? 1;
+      const b = look.build ?? 1;
+      const sh = look.shoulders ?? 1;
+      root.scale.y = h;
+      torso.scale.set(sh, 1, b * 0.92);
+      for (const arm of [armL, armR]) arm.scale.set(b, 1, b * 0.92);
+      for (const leg of [legL, legR]) leg.scale.set(b, 1, b * 0.92);
+
+      // Gesicht
+      const headW = look.headW ?? 1;
+      const jaw = look.jaw ?? 1;
+      head.scale.set(headW * (0.86 + 0.14 * jaw), 1, headW);
+      nose.scale.setScalar(look.nose ?? 1);
+      hair.scale.set(headW, 1, headW);
+      if (look.beard) {
+        beard.visible = look.beard !== 'keiner';
+        if (look.beard === 'dreitagebart') chinBeard.visible = false;
+        else chinBeard.visible = true;
+        if (look.beardColor) beardMat.color.set(look.beardColor);
       }
     },
     set onStep(fn) {

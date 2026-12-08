@@ -1,0 +1,313 @@
+/* ==================================================================
+   Royal Casino — Charaktereditor
+   Eigenständiges Overlay, eigene Klassen (rc-*), keine Kollision mit
+   dem HUD (.royal-ui) oder den Sheets des Spiels.
+================================================================== */
+
+.royal-char {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font-family: var(--sans, 'Inter', system-ui, sans-serif);
+  color: var(--cream, #f5eeda);
+  -webkit-font-smoothing: antialiased;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.royal-char.hidden { display: none !important; }
+.royal-char.on { opacity: 1; }
+
+.rc-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(9, 14, 18, 0.62), rgba(4, 6, 8, 0.86));
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+}
+
+.rc-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: min(86vh, 760px);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(13, 19, 24, 0.94), rgba(8, 11, 14, 0.96));
+  border: 1px solid rgba(216, 178, 100, 0.32);
+  box-shadow:
+    0 32px 80px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transform: translateY(10px) scale(0.985);
+  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow: hidden;
+}
+
+.royal-char.on .rc-panel { transform: none; }
+
+/* ------------------------------------------------------------ Kopf */
+.rc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid rgba(216, 178, 100, 0.16);
+  background: linear-gradient(180deg, rgba(216, 178, 100, 0.08), rgba(216, 178, 100, 0));
+}
+
+.rc-kicker {
+  margin: 0 0 4px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: rgba(216, 178, 100, 0.72);
+}
+
+.rc-head h2 {
+  margin: 0;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #f7f0dd;
+}
+
+.rc-x {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 178, 100, 0.34);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 238, 218, 0.8);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.rc-x:hover { background: rgba(216, 178, 100, 0.14); border-color: rgba(216, 178, 100, 0.7); transform: rotate(90deg); }
+
+/* ------------------------------------------------------------ Inhalt */
+.rc-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 18px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(216, 178, 100, 0.4) transparent;
+}
+
+.rc-body::-webkit-scrollbar { width: 8px; }
+.rc-body::-webkit-scrollbar-thumb { background: rgba(216, 178, 100, 0.34); border-radius: 8px; }
+
+.rc-sec { padding: 14px 0 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.rc-sec:last-child { border-bottom: 0; }
+
+.rc-sec h3 {
+  margin: 0 0 12px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: rgba(216, 178, 100, 0.85);
+}
+
+/* ------------------------------------------------------------ Regler */
+.rc-field { display: block; margin: 0 0 13px; }
+.rc-field:last-child { margin-bottom: 2px; }
+
+.rc-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.rc-field-head label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(245, 238, 218, 0.62);
+}
+
+.rc-field-head output {
+  font-family: var(--serif, Georgia, serif);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #f2dda6;
+}
+
+.rc-field input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.rc-field input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(216, 178, 100, 0.85), rgba(216, 178, 100, 0.18));
+}
+
+.rc-field input[type='range']::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(216, 178, 100, 0.85), rgba(216, 178, 100, 0.18));
+}
+
+.rc-field input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff5d8, #d8b264 62%, #8d6a2a);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.rc-field input[type='range']::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff5d8, #d8b264 62%, #8d6a2a);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+}
+
+/* ------------------------------------------------------------ Farben */
+.rc-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.rc-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  position: relative;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.rc-swatch:hover { transform: translateY(-2px); border-color: rgba(242, 221, 166, 0.8); }
+
+.rc-swatch[aria-pressed='true'] {
+  border-color: #f2dda6;
+  box-shadow: 0 0 0 2px rgba(7, 9, 11, 0.9), 0 0 0 3px rgba(242, 221, 166, 0.9);
+}
+
+.rc-color {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px dashed rgba(216, 178, 100, 0.5);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+}
+
+.rc-color::-webkit-color-swatch-wrapper { padding: 2px; }
+.rc-color::-webkit-color-swatch { border: 0; border-radius: 6px; }
+.rc-color::-moz-color-swatch { border: 0; border-radius: 6px; }
+
+/* ------------------------------------------------------------ Segmente */
+.rc-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.rc-seg button {
+  padding: 8px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 238, 218, 0.72);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.rc-seg button:hover { border-color: rgba(216, 178, 100, 0.55); color: #f7f0dd; }
+
+.rc-seg button[aria-pressed='true'] {
+  border-color: rgba(216, 178, 100, 0.85);
+  background: rgba(216, 178, 100, 0.18);
+  color: #f2dda6;
+}
+
+/* ------------------------------------------------------------ Fuß */
+.rc-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 16px;
+  border-top: 1px solid rgba(216, 178, 100, 0.16);
+  background: rgba(6, 9, 11, 0.6);
+}
+
+.rc-btn {
+  flex: 0 0 auto;
+  padding: 11px 13px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 238, 218, 0.78);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.rc-btn:hover { border-color: rgba(216, 178, 100, 0.6); color: #f7f0dd; transform: translateY(-1px); }
+
+.rc-btn.primary {
+  flex: 1 1 auto;
+  color: #1b1408;
+  border-color: rgba(242, 221, 166, 0.9);
+  background: linear-gradient(180deg, #f2dda6, #d8b264 62%, #a9822f);
+  box-shadow: 0 6px 18px rgba(216, 178, 100, 0.22);
+}
+
+.rc-hint {
+  margin: 0;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(245, 238, 218, 0.36);
+}
+
+/* ------------------------------------------------------------ Klein */
+@media (max-width: 480px) {
+  .royal-char { padding: 0; align-items: flex-end; }
+  .rc-panel {
+    width: 100%;
+    max-height: 92vh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    transform: translateY(24px);
+  }
+  .rc-head { padding: 16px 16px 12px; }
+  .rc-body { padding: 4px 16px; }
+  .rc-foot { padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .rc-btn.primary { order: -1; flex: 1 1 100%; }
+  .rc-swatch, .rc-color { width: 34px; height: 34px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .royal-char, .rc-panel { transition: none; }
+}

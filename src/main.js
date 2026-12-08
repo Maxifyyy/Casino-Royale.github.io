@@ -20,6 +20,8 @@ import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
 import { createProgress } from './progress.js';
 import { createSystemsUI } from './ui/systems.js';
+import { createCharacterEditor } from './ui/editor.js';
+import { createPerfMonitor } from './perf.js';
 
 const el = (id) => document.getElementById(id);
 const stage = el('stage');
@@ -519,7 +521,66 @@ const ui = createSystemsUI({
 });
 
 engine.setQuality(progress.quality);
-avatar.applyLook(progress.look);
+
+/* ------------------------------------------------------- Charakterbild */
+const LOOK_KEY = 'casino-look-v2';
+function loadLook() {
+  try {
+    return JSON.parse(localStorage.getItem(LOOK_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+const savedLook = loadLook();
+const look = {
+  height: 1,
+  build: 1,
+  shoulders: 1,
+  headW: 1,
+  jaw: 1,
+  nose: 1,
+  skin: '#d9a789',
+  hairColor: '#1a1210',
+  outfit: '#101725',
+  accessory: 'keiner',
+  beard: 'keiner',
+  beardColor: '#1a1210',
+  ...progress.look,
+  ...savedLook,
+};
+if (look.suit && !look.outfit) look.outfit = look.suit;
+
+const editor = createCharacterEditor({
+  mount: el('app'),
+  look,
+  onChange(next) {
+    Object.assign(look, next);
+    avatar.applyLook(look);
+    try {
+      localStorage.setItem(LOOK_KEY, JSON.stringify(look));
+    } catch {
+      /* privater Modus */
+    }
+  },
+});
+
+avatar.applyLook(look);
+
+// K öffnet den Charaktereditor (nur im Laufmodus, sonst gibt es nichts zu sehen).
+window.addEventListener('keydown', (e) => {
+  if (!walking || sheetOpen || director.busy) return;
+  if (e.key === 'k' || e.key === 'K') {
+    e.preventDefault();
+    editor.toggle();
+  }
+});
+
+const perf = createPerfMonitor({
+  renderer: engine.renderer,
+  composer: engine.composer,
+  baseRatio: engine.renderer.getPixelRatio(),
+  mount: el('app'),
+});
 avatar.onStep = () => audio.footstep?.('carpet');
 
 /* Welcher Bereich des Casinos gerade betreten ist. */
@@ -836,6 +897,7 @@ function frame(now) {
   }
   npcs.update(dt, acc, avatar.pos);
   staff.update?.(dt, acc, avatar.pos);
+  perf.update?.(dt, acc);
   refreshGate();
   upper.update?.(dt);
   ui.update?.(dt);
