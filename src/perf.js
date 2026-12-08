@@ -128,7 +128,7 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
     fpsEl.classList.toggle('warn', fps > 0 && fps < 45);
     fpsEl.classList.toggle('bad', fps > 0 && fps < 28);
 
-    els.ms.textContent = ms ? `${ms.toFixed(1)} ms` : '–';
+    els.ms.textContent = ms > 0 ? `${ms.toFixed(1)} ms` : '–';
     els.ms.classList.toggle('warn', ms > SLOW_MS);
     els.ms.classList.toggle('bad', ms > 33);
 
@@ -228,6 +228,7 @@ export function createPerfMonitor({ renderer, composer, baseRatio, mount } = {})
     const inst = 1000 / Math.max(1, frameMs);
     fps = fps ? fps + (inst - fps) * Math.min(1, dt * 3) : inst;
     ms = ms ? ms + (frameMs - ms) * Math.min(1, dt * 3) : frameMs;
+    if (!(ms > 0) || ms > 600) ms = Math.max(1, frameMs);
 
     if (hudTime > 0.25) {
       hudTime = 0;
