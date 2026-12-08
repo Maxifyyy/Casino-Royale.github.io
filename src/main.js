@@ -15,6 +15,7 @@ import { createPoker } from './games/poker.js';
 import { buildRooms } from './meshes/rooms.js';
 import { buildNpcs } from './meshes/npcs.js';
 import { buildUpper } from './meshes/upper.js';
+import { buildStaff } from './meshes/staff.js';
 import { createAvatar } from './avatar.js';
 import { createBarUI } from './bar.js';
 import { createProgress } from './progress.js';
@@ -28,6 +29,7 @@ const hall = buildHall(engine.scene);
 const rooms = buildRooms(engine.scene);
 const npcs = buildNpcs(engine.scene);
 const upper = buildUpper(engine.scene);
+const staff = buildStaff(engine.scene);
 const store = createStore(renderAccount);
 const audio = createAudio();
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -213,6 +215,21 @@ const ctx = {
 // Billard und das geheime Pokerspiel stehen im Saal, nicht im Menü.
 games.push(createBilliards(ctx), createPoker(ctx));
 
+// Privé-Poker oben in der VIP-Lounge: gleicher Texas-Hold'em-Kern, eigener Tisch.
+const VIP_ROOM = upper.vip;
+const pokerVip = createPoker(ctx, {
+  x: VIP_ROOM.table[0],
+  z: VIP_ROOM.table[1] - 1.5,
+  y: VIP_ROOM.room.y,
+  topY: 0.745,
+  bare: true,
+  id: 'poker-vip',
+  name: 'Privé-Poker · VIP',
+  blurb: 'Texas Hold’em über den Dächern, drei Gegner, kein Limit. Nur für Mitglieder.',
+  tagline: 'Oben, wo die Stadt durchs Glas schaut: eine Hand, die niemand sieht.',
+});
+games.push(pokerVip);
+
 // Die Automatenwand: neben dem Hauptgerät stehen drei weitere Maschinen.
 const MACHINE_X = [9.6, 11.6, 13.6, 15.6];
 ['II', 'III', 'IV'].forEach((suffix, i) => {
@@ -373,7 +390,7 @@ const avatar = createAvatar({
 
 avatar.setFloors({ zones: upper.zones, ramps: upper.ramps });
 
-avatar.setColliders([
+const ALL_COLLIDERS = [
   ...rooms.colliders,
   ...upper.colliders,
   { x0: -2.7, x1: 2.7, z0: -1.0, z1: 4.2 }, // Roulette
@@ -384,7 +401,19 @@ avatar.setColliders([
   { x0: -7.1, x1: -3.3, z0: -7.8, z1: -5.0 }, // Billard
   { x0: -15.3, x1: -12.7, z0: 7.7, z1: 10.3 }, // Pokertisch
   ...MACHINE_X.map((x) => ({ x0: x - 0.72, x1: x + 0.72, z0: -10.3, z1: -8.9 })),
-]);
+];
+
+avatar.setColliders(ALL_COLLIDERS);
+
+// Das Samtseil vor der VIP-Lounge fällt ab Level 3.
+let gateOpen = null;
+function refreshGate() {
+  if (typeof progress === 'undefined') return;
+  const open = progress.level >= 3;
+  if (open === gateOpen) return;
+  gateOpen = open;
+  avatar.setColliders(open ? ALL_COLLIDERS.filter((c) => !c.vipGate) : ALL_COLLIDERS);
+}
 
 let walking = false;
 let walkedOnce = false;
@@ -392,8 +421,12 @@ let returnWalk = false;
 let spot = null;
 
 const interactables = [];
-function addSpot(pos, radius, label, action) {
-  interactables.push({ pos: new THREE.Vector3(pos[0], 0, pos[1]), radius, label, action });
+function addSpot(pos, radius, label, action, level = 0) {
+  interactables.push({ pos: new THREE.Vector3(pos[0], 0, pos[1]), radius, label, action, level });
+}
+// Für Figuren, die laufen: der Punkt wandert mit.
+function addDynamicSpot(actor, label, action, level = 0) {
+  interactables.push({ pos: new THREE.Vector3(actor.pos.x, 0, actor.pos.z), dynamic: actor, radius: actor.radius, label, action, level });
 }
 
 // Wo man vor welchem Tisch steht (x/z). Ohne Eintrag wird der Kamerastandort genutzt.
@@ -411,7 +444,7 @@ const STAND = {
 };
 
 for (const g of games) {
-  if (!g.camera) continue;
+  if (!g.camera || g.id === 'poker-vip') continue;
   let at = STAND[g.id];
   if (!at) {
     const [cx, , cz] = g.camera.pos;
@@ -429,6 +462,26 @@ addSpot([15.6, 0.0], 1.9, 'Aufzug', () => {
 for (const n of npcs.list) {
   addSpot([n.pos.x, n.pos.z], n.radius, n.name, () => talk(n));
 }
+for (const s of staff.list) {
+  addDynamicSpot(s, s.name, () => talk(s));
+}
+
+// VIP-Lounge: Privé-Poker und Champagner, nur oben erreichbar.
+const VIP = upper.vip;
+addSpot([VIP.table[0], VIP.table[1]], 1.8, 'Privé-Poker', () => selectTable(pokerVip, { fromWalk: true }), 1);
+addSpot([VIP.service[0], VIP.service[1]], 1.8, 'Champagner · 50 €', () => {
+  if (!store.can(50)) {
+    toast('Für den Champagner fehlt das Guthaben.');
+    return;
+  }
+  store.add(-50);
+  avatar.giveGlass('flute', 0xf7e6bb);
+  progress.addXp(12);
+  progress.stat('champagner');
+  toast('Dom Pérignon, gekühlt auf 8 °C — serviert.');
+  audio.chipStack?.();
+  renderAccount();
+}, 1);
 
 const progress = createProgress();
 
@@ -538,7 +591,13 @@ function talk(npc) {
 function updatePrompt() {
   let best = null;
   let bd = Infinity;
+  const lvl = avatar.floor > 2 ? 1 : 0;
   for (const it of interactables) {
+    if ((it.level ?? 0) !== lvl) continue;
+    if (it.dynamic) {
+      it.pos.x = it.dynamic.pos.x;
+      it.pos.z = it.dynamic.pos.z;
+    }
     const d = (it.pos.x - avatar.pos.x) ** 2 + (it.pos.z - avatar.pos.z) ** 2;
     if (d < it.radius * it.radius && d < bd) {
       bd = d;
@@ -773,6 +832,8 @@ function frame(now) {
     director.update(dt);
   }
   npcs.update(dt, acc, avatar.pos);
+  staff.update?.(dt, acc, avatar.pos);
+  refreshGate();
   upper.update?.(dt);
   ui.update?.(dt);
   for (const g of games) g.update?.(dt, acc);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { marble, wood, brass, velvet, tile, carpet, canvas, tex } from '../tex.js';
 import { brassMat, darkBrassMat, textPlate, glowSprite } from '../props.js';
+import { buildVip } from './vip.js';
 
 /* ------------------------------------------------------------------
    Die obere Ebene: ein Galerieumlauf über der Haupthalle, erreichbar
@@ -347,7 +348,7 @@ export function buildUpper(scene) {
     }
     root.add(g);
   };
-  sofa(V.x0 + 0.75, -3.6, 0);
+  // Die Sitzecke am hinteren Ende bleibt frei für den Privat-Pokertisch
   sofa(V.x0 + 0.75, 0.0, 0);
 
   const table = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 28), M.stone);
@@ -400,6 +401,9 @@ export function buildUpper(scene) {
   const signGlow = glowSprite(0xffd9a0, 0.9, 0.18);
   signGlow.position.set(vcx, LEVEL + 2.55, V.z1 - 0.1);
   root.add(signGlow);
+
+  // Der eigentliche Raum: Pokertisch, Champagner-Service, Samtseil, Wandbild
+  const vip = buildVip(root, { LEVEL, room: V, M, colliders });
 
   /* -------------------------------------------------------- Aufzug */
   const E = { x: 15.6, z: 0, w: 1.5, d: 2.0, h: 2.6 };
@@ -520,6 +524,14 @@ export function buildUpper(scene) {
     ramps,
     zones,
     elevator: { ground: [E.x, 0], upper: [E.x, LEVEL], x: E.x, z: E.z },
+    vip: {
+      room: { x0: V.x0, x1: V.x1, z0: V.z0, z1: V.z1, y: LEVEL },
+      table: vip.table,
+      stake: vip.stake,
+      service: vip.service,
+      gate: vip.gate,
+      chairs: vip.chairSeats,
+    },
     update,
   };
 }

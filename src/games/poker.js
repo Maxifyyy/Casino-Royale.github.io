@@ -197,16 +197,20 @@ function roundChair(leatherMat) {
   return g;
 }
 
-export function createPoker(ctx) {
+export function createPoker(ctx, opts = {}) {
+  const PX = opts.x ?? -14.0;
+  const PZ = opts.z ?? 9.0;
+  const PY = opts.y ?? 0;
   const station = new THREE.Group();
-  station.position.set(-14.0, 0, 9.0);
+  station.position.set(PX, PY, PZ);
   ctx.scene.add(station);
 
   const anim = createAnimator();
   const feltTex = felt([3, 3], '#0a2b3d');
   const woodTex = wood([1, 1], true);
   const tableR = 1.0;
-  const topY = 0.94;
+  const topY = opts.topY ?? 0.94;
+  const showTable = opts.bare !== true;
 
   /* ------------------------------------------------------- table body */
   const woodMat = new THREE.MeshStandardMaterial({
@@ -223,17 +227,17 @@ export function createPoker(ctx) {
   pedestal.position.y = 0.41;
   pedestal.castShadow = true;
   pedestal.receiveShadow = true;
-  station.add(pedestal);
+  if (showTable) station.add(pedestal);
 
   const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 32), darkBrassMat);
   baseRing.position.y = 0.03;
-  station.add(baseRing);
+  if (showTable) station.add(baseRing);
 
   const top = new THREE.Mesh(new THREE.CylinderGeometry(tableR, tableR, 0.1, 48), woodMat);
   top.position.y = topY - 0.05;
   top.castShadow = true;
   top.receiveShadow = true;
-  station.add(top);
+  if (showTable) station.add(top);
 
   const cloth = new THREE.Mesh(
     new THREE.CircleGeometry(tableR - 0.02, 48),
@@ -248,7 +252,7 @@ export function createPoker(ctx) {
   cloth.rotation.x = -Math.PI / 2;
   cloth.position.y = topY + 0.001;
   cloth.receiveShadow = true;
-  station.add(cloth);
+  if (showTable) station.add(cloth);
 
   const medallion = new THREE.Mesh(
     new THREE.CircleGeometry(tableR * 0.98, 48),
@@ -256,18 +260,18 @@ export function createPoker(ctx) {
   );
   medallion.rotation.x = -Math.PI / 2;
   medallion.position.y = topY + 0.0025;
-  station.add(medallion);
+  if (showTable) station.add(medallion);
 
   const rail = new THREE.Mesh(new THREE.TorusGeometry(tableR + 0.02, 0.085, 12, 64), leatherMat);
   rail.rotation.x = Math.PI / 2;
   rail.position.y = topY + 0.03;
   rail.castShadow = true;
-  station.add(rail);
+  if (showTable) station.add(rail);
 
   const rim = new THREE.Mesh(new THREE.TorusGeometry(tableR + 0.02, 0.012, 8, 72), brassMat);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = topY + 0.098;
-  station.add(rim);
+  if (showTable) station.add(rim);
 
   /* ---------------------------------------------------------- seating */
   const seatPos = (i, r) => new THREE.Vector3(Math.sin((i * Math.PI) / 2) * r, 0, Math.cos((i * Math.PI) / 2) * r);
@@ -825,15 +829,15 @@ export function createPoker(ctx) {
   }
 
   return {
-    id: 'poker',
-    name: 'Poker · Staff Only',
-    blurb: 'Texas Hold’em, drei Gegner, kein Limit. Eintritt nur mit Einladung.',
-    tagline: 'Hinter der Tür ohne Schild: eine Hand, die mehr kostet als der Abend.',
+    id: opts.id ?? 'poker',
+    name: opts.name ?? 'Poker · Staff Only',
+    blurb: opts.blurb ?? 'Texas Hold’em, drei Gegner, kein Limit. Eintritt nur mit Einladung.',
+    tagline: opts.tagline ?? 'Hinter der Tür ohne Schild: eine Hand, die mehr kostet als der Abend.',
     hint: `Buy-in ${eur(BUYIN)} · Blinds ${EUR_SB}/${EUR_BB} · kein Limit`,
-    meta: ['ab 500 €', 'No Limit'],
-    camera: { pos: [-14.0, 2.95, 10.9], look: [-14.0, 0.92, 8.75], fov: 52 },
+    meta: opts.meta ?? ['ab 500 €', 'No Limit'],
+    camera: { pos: [PX, PY + 2.95, PZ + 1.9], look: [PX, PY + 0.92, PZ - 0.25], fov: 52 },
     station,
-    hidden: true,
+    hidden: opts.hidden ?? true,
     stake: () => st.pot,
     enter() {
       if (st.phase === 'done') st.phase = 'idle';
