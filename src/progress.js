@@ -34,6 +34,9 @@ const ACHIEVEMENTS = [
   { id: 'poolShark', name: 'Billardhai', desc: 'Loche eine Kugel am Billardtisch.' },
   { id: 'bluff', name: 'Bluff', desc: 'Setze dich an den geheimen Pokertisch.' },
   { id: 'streak', name: 'Serie', desc: 'Gewinne drei Runden in Folge.' },
+  { id: 'diner', name: 'Gedeckt', desc: 'Ein Menü im Restaurant Le Cercle.' },
+  { id: 'suite', name: 'Suite Life', desc: 'Ein Zimmer im Hotel buchen.' },
+  { id: 'skybar', name: 'Über den Dächern', desc: 'Ein Drink an der Skybar.' },
 ];
 
 const AREAS = ['roulette', 'blackjack', 'dice', 'slots', 'wheel', 'billiards', 'poker', 'bar', 'damen', 'herren', 'staff'];
@@ -96,6 +99,9 @@ export function createProgress() {
       poolShark: (st.potted || 0) > 0,
       bluff: s.areas.includes('poker'),
       streak: (st.bestStreak || 0) >= 3,
+      diner: (st.dinner || 0) > 0,
+      suite: (st.hotel || 0) > 0,
+      skybar: (st.roof || 0) > 0,
     };
     return ACHIEVEMENTS.map((a) => ({ ...a, done: !!done[a.id] }));
   };

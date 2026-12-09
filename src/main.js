@@ -857,6 +857,7 @@ const ui = createSystemsUI({
   state: {
     getPlayerPos: () => avatar.pos,
     getYaw: () => avatar.yaw,
+    getZone: () => zoneAt(avatar.pos.x, avatar.pos.z).id,
   },
 });
 

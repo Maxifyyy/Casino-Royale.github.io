@@ -102,7 +102,7 @@ function dotTexture() {
 }
 
 /* ------------------------------------------------------------ Skyline */
-const CITY_BASE = -26; // die Stadt liegt weit unter der Terrasse
+const CITY_BASE = -20; // die Stadt liegt unter der Terrasse
 
 function buildCity(group) {
   const geos = [];
@@ -148,20 +148,27 @@ function buildCity(group) {
     }
   };
 
-  // Nordband hinter der Glasbrüstung
-  for (let x = 26; x < 96; x += 6 + Math.random() * 5) {
-    const w = 4.5 + Math.random() * 5;
-    const d = 5 + Math.random() * 7;
-    const h = 7 + Math.random() * 33;
-    addBuilding(x, 64 + Math.random() * 12, w, d, h, 'n');
+  // Stadtrand in drei Bändern. Die Bänder liegen weit genug weg, damit
+  // die Skyline wie ein Panorama wirkt und nicht wie eine Wand.
+  for (let x = 2; x < 130; x += 7 + Math.random() * 6) {
+    const w = 5 + Math.random() * 6;
+    const d = 6 + Math.random() * 8;
+    const h = 16 + Math.random() * 40;
+    addBuilding(x, 100 + Math.random() * 24, w, d, h, 'n');
   }
-  // West- und Ostband
-  for (let z = 40; z < 86; z += 6 + Math.random() * 5) {
-    addBuilding(48 - Math.random() * 14, z, 5 + Math.random() * 5, 4.5 + Math.random() * 6, 6 + Math.random() * 30, 'e');
-    addBuilding(74 + Math.random() * 14, z, 5 + Math.random() * 5, 4.5 + Math.random() * 6, 6 + Math.random() * 30, 'w');
+  for (let z = 30; z < 134; z += 7 + Math.random() * 6) {
+    addBuilding(26 - Math.random() * 12, z, 5 + Math.random() * 6, 5 + Math.random() * 7, 14 + Math.random() * 36, 'e');
+    addBuilding(96 + Math.random() * 12, z, 5 + Math.random() * 6, 5 + Math.random() * 7, 14 + Math.random() * 36, 'w');
   }
 
-  const cityMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.92, metalness: 0.05 });
+  // Nachtfassaden: ohne Eigenlicht verschwinden die Blöcke im Schwarz.
+  const cityMat = new THREE.MeshStandardMaterial({
+    color: 0x33455f,
+    emissive: 0x121d31,
+    emissiveIntensity: 1,
+    roughness: 0.9,
+    metalness: 0.08,
+  });
   const merged = mergeGeometries(geos, false);
   const city = new THREE.Mesh(merged, cityMat);
   city.name = 'roof-city';
@@ -186,8 +193,8 @@ function buildCity(group) {
     group.add(p);
     return p;
   };
-  makePoints(steady, 0.95, 0.85);
-  const flick = makePoints(flicker, 0.8, 0.85);
+  makePoints(steady, 0.95, 1.15);
+  const flick = makePoints(flicker, 0.8, 1.15);
 
   // Drei Scheinwerferkegel am Himmel
   const beams = [];
