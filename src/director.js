@@ -196,4 +196,12 @@ export const VIEWS = {
     { pos: [1.1, 1.62, 3.15], look: [-0.15, 1.02, 1.1], fov: 40, dur: 3.2, text: 'Roulette. Eine Null. Kein Erbarmen.' },
     { pos: [0, 4.35, 13.4], look: [0, 1.5, 0.2], fov: 42, dur: 3.0, text: 'Ihr Startkapital: 1.000 €. Wählen Sie Ihren Tisch.' },
   ],
+  // Dachterrasse: fünf Einstellungen, vom Aufzug bis zur Skyline.
+  roof: [
+    { pos: [60, 1.78, 46.8], look: [56.4, 1.4, 50.8], fov: 56, dur: 3.2, text: 'Der Aufzug öffnet sich. 42. Etage, kalte Nachtluft.' },
+    { pos: [54.4, 1.8, 53.6], look: [53.6, 1.15, 49.6], fov: 46, dur: 3.4, text: 'Die Bar: ein Bartender, Eis, ein letzter Drink.' },
+    { pos: [64.4, 2.0, 52.0], look: [61.4, 0.75, 55.0], fov: 44, dur: 3.2, text: 'Die Feuerschale brennt, obwohl niemand da ist.' },
+    { pos: [64.6, 1.98, 55.4], look: [73, 4.5, 86], fov: 56, dur: 3.6, text: 'Darunter liegt die Stadt, vierzig Etagen tiefer.' },
+    { pos: [64.8, 2.15, 57.6], look: [54.6, 1.15, 49.6], fov: 50, dur: 3.4, text: 'Willkommen im Skybar 360. Die Nacht ist noch jung.' },
+  ],
 };

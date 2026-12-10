@@ -641,12 +641,40 @@ for (const spot of hotel.spots) {
 }
 
 /* ------------------------------------------------ Dachterrasse */
+// Die Einführung läuft nur beim ersten Besuch, danach steht der Aufzug still.
+const ROOF_SEEN_KEY = 'casino-roof-intro-v1';
+let roofIntroSeen = false;
+try {
+  roofIntroSeen = localStorage.getItem(ROOF_SEEN_KEY) === '1';
+} catch {
+  /* privater Modus */
+}
+
+function roofIntro() {
+  setWalking(false);
+  el('hud').classList.add('hidden'); // Jetonleiste stört die Kamerafahrt
+  director.snap({ pos: [60, 1.7, 45.6], look: [60, 1.5, 50.4], fov: 58 });
+  return director.play(VIEWS.roof, { letterbox: true }).then(() => {
+    try {
+      localStorage.setItem(ROOF_SEEN_KEY, '1');
+    } catch {
+      /* privater Modus */
+    }
+    roofIntroSeen = true;
+    setWalking(true);
+    avatar.setYaw(0.16);
+    progress.addXp(25);
+    toast('Skybar 360 — 42. Etage. Die Nacht gehört Ihnen.');
+  });
+}
+
 function goRoof() {
   fadeTo(() => {
     avatar.teleport(60, 45.9);
     avatar.setBounds(WING_BOUNDS);
     ui.setArea('Skybar · Dachterrasse');
     audio.door?.();
+    if (!roofIntroSeen) roofIntro();
   });
 }
 function leaveRoof() {
